@@ -1,0 +1,16 @@
+# Target: the calculator app in a clone, so calc-poc itself is never edited.
+name = "calc"
+repo = "../../targets/calc"
+state_dir = "../../state/calc"
+start_cmd = ["python", "app.py"]
+health_url = "http://127.0.0.1:5050/health"
+test_cmd = ["python", "-m", "pytest", "-q"]
+error_patterns = ["Traceback", "Exception on"]
+copy_into_live = [".env"]
+env_file = "../../targets/calc/.env"
+requirements_dir = "../requirements"
+model = "claude-sonnet-5-5"
+dashboard_port = 8800
+
+[env]
+APP_PORT = "5050"

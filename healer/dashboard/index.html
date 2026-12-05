@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Code Healer</title>
+  <style>
+    body { margin: 0; background: #0f1115; color: #e6e6e6; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    main { max-width: 1100px; margin: 0 auto; padding: 24px 16px; display: flex; flex-direction: column; gap: 16px; }
+    h1 { font-size: 20px; margin: 0; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+    .card { background: #1a1d24; border: 1px solid #2c313c; border-radius: 10px; padding: 14px 16px; }
+    .label { color: #9aa3b2; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+    .value { font-size: 18px; margin-top: 6px; word-break: break-all; }
+    .up { color: #3ddc84; } .down { color: #ff5d5d; } .warn { color: #f5b942; } .muted { color: #9aa3b2; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; background: #1a1d24; border-radius: 10px; overflow: hidden; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #2c313c; vertical-align: top; }
+    th { color: #9aa3b2; font-weight: 500; background: #161920; }
+    td.msg { word-break: break-word; }
+    .kind { font-weight: 600; }
+    .err { color: #ff8a8a; }
+    .small { font-size: 12px; }
+  </style>
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    async function getJson(path) {
+      const res = await fetch(path, { cache: "no-store" });
+      if (!res.ok) throw new Error(path + " returned HTTP " + res.status);
+      return res.json();
+    }
+
+    const KIND_CLASS = {
+      crash: "err", unhealthy: "err", error: "warn", requirement: "muted",
+      promoted: "up", incident_resolved: "up", rollback: "warn",
+      incident_escalated: "err", gate_failed: "warn", rejected: "warn", app_down: "err",
+    };
+
+    function Card({ label, value, cls }) {
+      return (
+        <div className="card">
+          <div className="label">{label}</div>
+          <div className={"value " + (cls || "")}>{value}</div>
+        </div>
+      );
+    }
+
+    function App() {
+      const [status, setStatus] = useState({});
+      const [events, setEvents] = useState([]);
+      const [error, setError] = useState("");
+
+      useEffect(() => {
+        let timer;
+        const load = async () => {
+          try {
+            const [s, e] = await Promise.all([getJson("api/status"), getJson("api/events")]);
+            setStatus(s); setEvents(e); setError("");
+          } catch (err) {
+            setError(String(err.message || err));
+          }
+        };
+        load();
+        timer = setInterval(load, 3000);
+        return () => clearInterval(timer);
+      }, []);
+
+      const appUp = status.app === "up";
+      return (
+        <main>
+          <h1>Code Healer{status.target ? ": " + status.target : ""}</h1>
+          {error && <div className="err">{error}</div>}
+          <div className="cards">
+            <Card label="Application" value={status.app || "unknown"} cls={appUp ? "up" : "down"} />
+            <Card label="Open incident" value={status.open_incident || "none"} cls={status.open_incident ? "warn" : "muted"} />
+            <Card label="Last good commit" value={(status.good_sha || "-").slice(0, 12)} />
+            <Card label="Status updated" value={status.updated || "-"} />
+          </div>
+          <table>
+            <thead>
+              <tr><th>Time (UTC)</th><th>Event</th><th>Incident</th><th>Attempt</th><th>Details</th></tr>
+            </thead>
+            <tbody>
+              {events.slice().reverse().map((ev, i) => {
+                const details = [ev.summary, ev.reason, ev.message, ev.files && ev.files.join(", "), ev.sha && "sha " + ev.sha.slice(0, 10)]
+                  .filter(Boolean).join(" | ");
+                return (
+                  <tr key={i}>
+                    <td className="small muted">{ev.ts}</td>
+                    <td className={"kind " + (KIND_CLASS[ev.kind] || "")}>{ev.kind}</td>
+                    <td className="small">{ev.incident || ""}</td>
+                    <td>{ev.attempt || ""}</td>
+                    <td className="msg">{details}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {events.length === 0 && <div className="muted">No events yet.</div>}
+        </main>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>

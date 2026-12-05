@@ -1,0 +1,77 @@
+"""Git operations. The healer never edits the user's checkout directly.
+
+- Each attempt gets its own worktree on a new `heal/...` branch.
+- The live checkout is a detached worktree at the last good commit.
+"""
+import shutil
+import uuid
+from pathlib import Path
+
+from .shell import run
+
+
+class GitError(RuntimeError):
+    pass
+
+
+def parse_author(text):
+    name, _, email = text.partition("<")
+    return name.strip() or "code-healer", email.rstrip(">").strip() or "healer@localhost"
+
+
+class Repo:
+    def __init__(self, path, author="code-healer <healer@localhost>"):
+        self.path = Path(path)
+        self.author_name, self.author_email = parse_author(author)
+
+    def _git(self, *args, cwd=None):
+        r = run(["git", *args], cwd=cwd or self.path, timeout=120)
+        if r.code != 0:
+            raise GitError(f"git {' '.join(args[:2])} failed: {r.output.strip()[-800:]}")
+        return r.output
+
+    def head(self, ref="HEAD"):
+        return self._git("rev-parse", ref).strip()
+
+    def ensure_live(self, path, sha):
+        """Make `path` a detached worktree at `sha`, creating it if needed."""
+        path = Path(path)
+        if path.exists():
+            self._git("checkout", "--detach", "-f", sha, cwd=path)
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._git("worktree", "add", "--detach", str(path), sha)
+
+    def checkout(self, path, sha):
+        self._git("checkout", "--detach", "-f", sha, cwd=path)
+
+    def add_worktree(self, path, branch, base):
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self._git("worktree", "add", "-b", branch, str(path), base)
+
+    def drop_worktree(self, path):
+        path = Path(path)
+        try:
+            self._git("worktree", "remove", "--force", str(path))
+        except GitError:
+            shutil.rmtree(path, ignore_errors=True)
+        self._git("worktree", "prune")
+
+    def commit_diff(self, wt, diff_text, message, files, scratch_dir):
+        """Apply a unified diff in `wt`, commit only the listed files, return the new sha."""
+        scratch_dir = Path(scratch_dir)
+        scratch_dir.mkdir(parents=True, exist_ok=True)
+        patch = scratch_dir / f"{uuid.uuid4().hex}.patch"
+        patch.write_text(diff_text)
+        try:
+            self._git("apply", "--check", str(patch), cwd=wt)
+            self._git("apply", str(patch), cwd=wt)
+        finally:
+            patch.unlink(missing_ok=True)
+        self._git("add", "--", *files, cwd=wt)
+        self._git(
+            "-c", f"user.name={self.author_name}",
+            "-c", f"user.email={self.author_email}",
+            "commit", "-q", "-m", message, cwd=wt,
+        )
+        return self._git("rev-parse", "HEAD", cwd=wt).strip()
