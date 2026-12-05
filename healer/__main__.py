@@ -25,13 +25,25 @@ def build(target_path, need_key=True):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="healer", description="Keep an app running and heal its failures.")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name in ("run", "once", "dashboard", "check"):
+    for name in ("run", "once", "dashboard", "check", "pause", "resume"):
         p = sub.add_parser(name)
         p.add_argument("target", help="path to the target TOML file")
         if name == "run":
             p.add_argument("--no-dashboard", action="store_true")
 
     args = parser.parse_args(argv)
+
+    if args.cmd in ("pause", "resume"):
+        target = load_target(args.target)
+        flag = target.state_dir / "PAUSE"
+        if args.cmd == "pause":
+            flag.parent.mkdir(parents=True, exist_ok=True)
+            flag.write_text("paused by operator\n")
+            print(f"'{target.name}' paused: the app keeps running, but no healing will start.")
+        else:
+            flag.unlink(missing_ok=True)
+            print(f"'{target.name}' resumed: healing is active again.")
+        return 0
 
     if args.cmd == "check":
         from .check import check_target, print_report

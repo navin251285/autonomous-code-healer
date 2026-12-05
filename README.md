@@ -78,3 +78,12 @@ pre-flight check before the healer runs on a new target:
 ```
 python -m healer check targets/<name>.toml
 ```
+
+## Safety controls
+
+- **Pause (kill switch):** `python -m healer pause <target>` stops all healing. The app keeps
+  running on its current version. `python -m healer resume <target>` turns healing back on.
+- **Deploy limit:** `max_deploys_per_hour` (default 5). Once reached, incidents are escalated
+  without a model call.
+- **Model budget:** `max_model_calls_per_day` (default 50). Once reached, incidents are
+  escalated without a model call.

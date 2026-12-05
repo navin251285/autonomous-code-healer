@@ -43,6 +43,8 @@ class Target:
     model: str = "claude-sonnet-5-5"
     commit_author: str = "code-healer <healer@localhost>"
     dashboard_port: int = 8800
+    max_deploys_per_hour: int = 5      # promotions allowed per rolling hour
+    max_model_calls_per_day: int = 50  # model calls allowed per UTC day
 
 
 def load_target(path) -> Target:
@@ -72,7 +74,7 @@ def load_target(path) -> Target:
         "error_patterns", "failure_pattern", "setup_cmd", "copy_into_live", "env", "allowed_paths", "denied_paths",
         "max_files", "max_lines", "max_attempts", "check_interval_s", "failure_threshold",
         "ready_timeout_s", "verify_window_s", "test_timeout_s", "cooldown_s", "model",
-        "commit_author", "dashboard_port",
+        "commit_author", "dashboard_port", "max_deploys_per_hour", "max_model_calls_per_day",
     ]
     for key in optional:
         if key in data:

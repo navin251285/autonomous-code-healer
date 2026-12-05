@@ -51,7 +51,10 @@ class Healer:
             target.start_cmd, self.live, target.state_dir / "logs" / "app.log",
             target.health_url, target.env,
         )
+        self.pause_file = target.state_dir / "PAUSE"
         self.state = self.ledger.load_state()
+        self.state.setdefault("deploys", [])       # timestamps of promotions
+        self.state.setdefault("model_calls", {})   # calls per UTC day
         self.fail_count = 0
 
     # ---- lifecycle -------------------------------------------------------
@@ -94,7 +97,14 @@ class Healer:
 
     # ---- detection -------------------------------------------------------
 
+    def paused(self):
+        """Kill switch: while the PAUSE file exists, the healer only observes."""
+        return self.pause_file.exists()
+
     def tick(self):
+        if self.paused():
+            self.ledger.set_status(paused=True, open_incident=None, **self._snapshot())
+            return
         if not self.app.running():
             self.fail_count = 0
             self._incident("crash", "the application process exited", self.app.log_tail())
@@ -147,6 +157,12 @@ class Healer:
         iid = f"{datetime.now(timezone.utc):%Y%m%d%H%M%S}-{self.state['seq']:03d}"
         self.ledger.record("incident_opened", incident=iid, incident_kind=kind, summary=summary)
         self.ledger.set_status(open_incident=iid, summary=summary, **self._snapshot())
+        blocked = self._limit_reason()
+        if blocked:
+            self.ledger.record("incident_escalated", incident=iid, attempts=0, last_feedback=blocked)
+            self._ensure_up()
+            self.ledger.set_status(open_incident=None, escalated=iid, **self._snapshot())
+            return False
         feedback = None
         for attempt in range(1, self.t.max_attempts + 1):
             ok, feedback = self._attempt(iid, attempt, kind, summary, evidence, feedback)
@@ -171,6 +187,7 @@ class Healer:
             self.repo.add_worktree(wt, branch, base)
             self._setup(wt)
             files = self._context_files(wt, evidence)
+            self._count_model_call()
             diff = self.proposer.propose(self._task(kind, summary), evidence, files, feedback)
             touched = changed_files(diff)
             self.ledger.record("proposed", incident=iid, attempt=attempt, files=touched)
@@ -209,6 +226,7 @@ class Healer:
             errors = self._new_errors()
             if not errors:
                 self.state["good_sha"] = sha
+                self.state["deploys"] = (self.state["deploys"] + [time.time()])[-100:]
                 self._save()
                 self.ledger.record("promoted", incident=iid, attempt=attempt, sha=sha, previous=previous)
                 return True, ""
@@ -292,6 +310,23 @@ class Healer:
             f"Fix the defect that caused this production problem: {summary}. "
             "Make the smallest change that stops it. Do not modify tests."
         )
+
+    def _count_model_call(self):
+        today = datetime.now(timezone.utc).date().isoformat()
+        self.state["model_calls"][today] = self.state["model_calls"].get(today, 0) + 1
+        self._save()
+
+    def _limit_reason(self):
+        """Return why new healing is blocked, or '' if it may proceed."""
+        now = time.time()
+        recent = [t for t in self.state["deploys"] if now - t < 3600]
+        if len(recent) >= self.t.max_deploys_per_hour:
+            return f"deploy limit reached: {len(recent)} in the last hour (max {self.t.max_deploys_per_hour})"
+        today = datetime.now(timezone.utc).date().isoformat()
+        used = self.state["model_calls"].get(today, 0)
+        if used >= self.t.max_model_calls_per_day:
+            return f"daily model budget reached: {used} calls today (max {self.t.max_model_calls_per_day})"
+        return ""
 
     def _cooling_down(self, sig):
         until = self.state["cooldown"].get(sig, 0)
