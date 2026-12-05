@@ -87,3 +87,93 @@ python -m healer check targets/<name>.toml
   without a model call.
 - **Model budget:** `max_model_calls_per_day` (default 50). Once reached, incidents are
   escalated without a model call.
+
+## How to test everything
+
+Run all commands from the `code-healer` folder.
+
+### 1. Unit and end-to-end tests
+
+```
+python -m pytest -q
+```
+
+Expected: `27 passed`. These tests use a fake model, so they cost nothing and need no API key.
+
+### 2. Check the calc target
+
+```
+python -m healer check targets/calc.toml
+```
+
+Expected: every line is `OK` and the last line is `ready`. This confirms the calc clone,
+the commands, the env file, the baseline tests, and that the app starts and answers its health
+check. It checks that a key is set, not that the key works.
+
+### 3. Start the healer
+
+Terminal 1:
+
+```
+python -m healer run targets/calc.toml
+```
+
+The dashboard is at http://127.0.0.1:8800/. Leave this terminal running.
+
+### 4. Break the calc app
+
+Terminal 2:
+
+```
+curl "http://127.0.0.1:5050/calc?a=1&b=0&op=div"
+```
+
+Expected: HTTP 500. This is the divide-by-zero bug.
+
+### 5. Watch what the healer does
+
+- Dashboard: refresh http://127.0.0.1:8800/
+- Or read the event log: `tail -f <state_dir>/events.jsonl`
+
+What you see depends on the model key:
+
+- **Key invalid:** `attempt_error` with `401` three times, then `incident_escalated`.
+  The app stays up.
+- **Key valid:** `incident_opened`, `proposed`, `gate_passed`, `promoted`,
+  `incident_resolved`. Then the same curl command returns HTTP 400 instead of 500.
+
+The healed code is on a `heal/...` branch in `<clone-of-calc>`. Your `calc-poc` repo is not changed.
+
+### 6. Test the pause switch
+
+Terminal 3:
+
+```
+python -m healer pause targets/calc.toml     # healing stops, the app keeps running
+python -m healer resume targets/calc.toml    # healing starts again
+```
+
+While paused, repeat step 4. The dashboard shows `paused` and no new incident opens.
+
+### 7. Stop everything
+
+Press Ctrl+C in terminal 1. Then confirm port 5050 is free:
+
+```
+ss -ltn | grep 5050 || echo "port 5050 free"
+```
+
+### Where things are written
+
+- Event log and status: `<state_dir>/events.jsonl` and `<state_dir>/status.json`
+- App output: `<state_dir>/logs/app.log`
+- Healed branches: `<clone-of-calc>` (`git branch --list 'heal/*'`)
+
+### If something goes wrong
+
+- **`check` shows FAIL:** fix the line it names, then run `check` again.
+- **Port 5050 or 8800 in use:** stop the process using it, or change `[env] APP_PORT` or
+  `dashboard_port` in the target file.
+- **Model errors (401):** the key in `<code-healer>/.env` is invalid. Replace it, then
+  run `run` again.
+- **Stuck paused:** run `python -m healer resume targets/calc.toml`.

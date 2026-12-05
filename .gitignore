@@ -4,3 +4,7 @@ __pycache__/
 .env
 .env.*
 state/
+
+# Personal target configs (contain local paths): keep out of the repo
+targets/*.toml
+!targets/template.toml
