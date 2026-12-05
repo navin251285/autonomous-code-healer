@@ -177,3 +177,82 @@ ss -ltn | grep 5050 || echo "port 5050 free"
 - **Model errors (401):** the key in `<code-healer>/.env` is invalid. Replace it, then
   run `run` again.
 - **Stuck paused:** run `python -m healer resume targets/calc.toml`.
+
+## Test: break calc-poc and watch the healer fix it
+
+This uses the `calc-poc` target, which runs your calc-poc repo. Your working files are not
+changed. Fixes go to `heal/...` branches in calc-poc's git history.
+
+### Before you start
+
+1. **Valid model key.** Put a working `ANTHROPIC_API_KEY` in the calc-poc `.env` file
+   (the one the target's `env_file` points to). The healer cannot fix anything without it.
+   A rejected key shows up as `401` in the event log.
+2. **Ports free.** Nothing may be listening on 5000 or 8801:
+
+   ```
+   ss -ltn | grep -E ":(5000|8801) " || echo "free"
+   ```
+
+3. **Pre-flight check.** It must end with `ready`:
+
+   ```
+   cd code-healer
+   python -m healer check targets/calc-poc.toml
+   ```
+
+### Steps
+
+1. **Start the healer** (terminal 1). It starts its own copy of calc-poc on port 5000:
+
+   ```
+   cd code-healer
+   python -m healer run targets/calc-poc.toml
+   ```
+
+2. **Break the app** (terminal 2). Dividing by zero is an error the healer can see:
+
+   ```
+   curl -i "http://127.0.0.1:5000/calc?a=1&b=0&op=div"
+   ```
+
+   Expected: `HTTP/1.1 500`.
+
+3. **Watch the healer** (terminal 3). Open the dashboard at http://127.0.0.1:8801/, or run:
+
+   ```
+   tail -f <state_dir>/events.jsonl
+   ```
+
+   `<state_dir>` is the `state_dir` in your target file. With a valid key, the events come in
+   this order: `detected`, `incident_opened`, `proposed`, `gate_passed`, `promoted`,
+   `incident_resolved`.
+
+4. **Confirm the fix** (terminal 2):
+
+   ```
+   curl -i "http://127.0.0.1:5000/calc?a=1&b=0&op=div"
+   ```
+
+   Expected after a promotion: a 4xx response instead of 500.
+
+5. **Find the healed code** in calc-poc's history:
+
+   ```
+   git -C <calc-poc> branch --list "heal/*"
+   git -C <calc-poc> log --oneline --all -3
+   ```
+
+6. **Stop the healer** with Ctrl+C in terminal 1, then confirm port 5000 is free.
+
+### What to expect
+
+- **Valid key:** the healer should fix the divide-by-zero error. The calc code marks that bug
+  "INTENTIONAL BUG ... Do not fix." The model may refuse. If it does, the event log shows
+  `rejected` or `gate_failed`, and the app keeps running the old code. That is the intended
+  behaviour under the rules.
+- **Invalid key:** `attempt_error` with `401` three times, then `incident_escalated`. The app
+  keeps running the old code.
+- **The `sub` bug never triggers a healing run.** It returns a wrong number without an error,
+  so nothing in the log matches.
+- **Only the healer's copy changes.** Your calc-poc working files stay the same.
