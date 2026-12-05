@@ -8,7 +8,6 @@ test_cmd = ["python", "-m", "pytest", "-q"]
 error_patterns = ["Traceback", "Exception on"]
 copy_into_live = [".env"]
 env_file = "../../targets/calc/.env"
-requirements_dir = "../requirements"
 model = "claude-sonnet-5-5"
 dashboard_port = 8800
 

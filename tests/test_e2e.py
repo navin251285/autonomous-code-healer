@@ -1,7 +1,18 @@
 """End-to-end: a real app crashes or breaks, the healer detects it, fixes it, and keeps it up."""
 from healer.agent import Healer
 from healer.config import Target
-from tests.helpers import FIXTURE, PYTHON, diff_for, free_port, git, http_get, make_git_copy
+import pytest
+
+from tests.helpers import FIXTURE, FIXTURE_UNITTEST, PYTHON, diff_for, free_port, git, http_get, make_git_copy
+
+# Three different test setups. The healer must work with all of them unchanged.
+SUITES = {
+    "pytest": dict(fixture=FIXTURE, test_cmd=[PYTHON, "-m", "pytest", "-q"], failure_pattern=r"^FAILED (\S+::\S+)"),
+    "unittest": dict(fixture=FIXTURE_UNITTEST, test_cmd=[PYTHON, "-m", "unittest", "discover", "-q"],
+                    failure_pattern=r"^(?:FAIL|ERROR): (\S+) \("),
+    "exit-code-only": dict(fixture=FIXTURE_UNITTEST, test_cmd=[PYTHON, "-m", "unittest", "discover", "-q"],
+                          failure_pattern=r"(?!)"),  # the runner prints no ids: exit code decides
+}
 
 FIXED_SHOP = '''"""Request handling for the demo shop app. Kept free of HTTP so it is easy to test."""
 
@@ -30,14 +41,15 @@ class FakeProposer:
         return self.make(files, feedback)
 
 
-def make_target(tmp_path, repo, port, **overrides):
+def make_target(tmp_path, repo, port, suite="pytest", **overrides):
     t = Target(
         name="shop",
         repo=repo,
         state_dir=tmp_path / "state",
         start_cmd=[PYTHON, "app.py"],
         health_url=f"http://127.0.0.1:{port}/health",
-        test_cmd=[PYTHON, "-m", "pytest", "-q"],
+        test_cmd=SUITES[suite]["test_cmd"],
+        failure_pattern=SUITES[suite]["failure_pattern"],
         env={"PORT": str(port)},
         check_interval_s=0.1,
         ready_timeout_s=20,
@@ -55,12 +67,13 @@ def kinds(healer):
     return [e["kind"] for e in healer.ledger.events()]
 
 
-def test_heals_a_crash_and_keeps_the_app_up(tmp_path):
-    src = make_git_copy(FIXTURE, tmp_path / "src")
+@pytest.mark.parametrize("suite", list(SUITES))
+def test_heals_a_crash_and_keeps_the_app_up(tmp_path, suite):
+    src = make_git_copy(SUITES[suite]["fixture"], tmp_path / "src")
     base = git(src, "rev-parse", "HEAD").strip()
     port = free_port()
     proposer = FakeProposer(lambda files, fb: diff_for("shop.py", files["shop.py"], FIXED_SHOP))
-    healer = Healer(make_target(tmp_path, src, port), proposer)
+    healer = Healer(make_target(tmp_path, src, port, suite=suite), proposer)
     healer.start()
     try:
         assert healer.app.healthy()

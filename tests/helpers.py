@@ -9,6 +9,7 @@ import urllib.request
 from pathlib import Path
 
 FIXTURE = Path(__file__).parent / "fixtures" / "shop"
+FIXTURE_UNITTEST = Path(__file__).parent / "fixtures" / "shop_unittest"
 PYTHON = sys.executable
 
 

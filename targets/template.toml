@@ -1,0 +1,59 @@
+# Template target. Copy this file, fill in the values, then run:
+#   python -m healer check targets/<yourapp>.toml
+#   python -m healer run   targets/<yourapp>.toml
+# Relative paths are relative to this file. state_dir must be outside the repo.
+
+name = "myapp"
+
+# 1. Source: must be a git repository with at least one commit.
+repo = "../../targets/myapp"
+state_dir = "../../state/myapp"
+
+# 2. How to start the app. Runs from the live checkout.
+start_cmd = ["python", "app.py"]
+
+# 3. How to know it is up. Must return HTTP 200 when ready.
+health_url = "http://127.0.0.1:8000/health"
+
+# 4. How to test. Any runner works; exit code 0 means pass.
+test_cmd = ["python", "-m", "pytest", "-q"]
+# Regex whose first group is a failing test id. Default matches pytest's "FAILED path::name".
+# Examples: unittest: '^(?:FAIL|ERROR): (\S+) \('   Jest: '^\s*✕ (.+)$'
+# failure_pattern = '^FAILED (\S+::\S+)'
+
+# 5. Optional: install dependencies before tests and before the app starts.
+# setup_cmd = ["pip", "install", "-r", "requirements.txt"]
+# setup_cmd = ["npm", "ci"]
+
+# 6. Log patterns that mean "error happened". Any match opens an incident.
+error_patterns = ["Traceback", "Exception on", "ERROR"]
+
+# 7. Optional: untracked runtime files copied into the live checkout (for example .env).
+# copy_into_live = [".env"]
+
+# 8. Optional: the model key lives here. Only the healer's user should be able to read it.
+# env_file = "../../targets/myapp/.env"
+
+# 9. Optional: markdown files in this folder are new requirements.
+# requirements_dir = "../../requirements/myapp"
+
+# 10. Optional: what the healer may change. Defaults cover common source and text files.
+# allowed_paths = ["*.py", "*.js", "*.ts", "*.go", "*.java", "*.md"]
+# denied_paths = [".env", ".env.*", "*.pem", "*.key", "tests/*", "test*"]
+
+# Limits (defaults shown)
+# max_files = 3
+# max_lines = 200
+# max_attempts = 3
+# check_interval_s = 5
+# failure_threshold = 3
+# ready_timeout_s = 30
+# verify_window_s = 5
+# test_timeout_s = 300
+# cooldown_s = 600
+# model = "claude-sonnet-5-5"
+# dashboard_port = 8800
+
+# Port and other settings for the app, exported to its process.
+[env]
+PORT = "8000"

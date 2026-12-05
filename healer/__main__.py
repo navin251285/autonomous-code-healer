@@ -25,13 +25,24 @@ def build(target_path, need_key=True):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="healer", description="Keep an app running and heal its failures.")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name in ("run", "once", "dashboard"):
+    for name in ("run", "once", "dashboard", "check"):
         p = sub.add_parser(name)
         p.add_argument("target", help="path to the target TOML file")
         if name == "run":
             p.add_argument("--no-dashboard", action="store_true")
 
     args = parser.parse_args(argv)
+
+    if args.cmd == "check":
+        from .check import check_target, print_report
+
+        target = load_target(args.target)
+        if target.env_file and target.env_file.exists():
+            load_dotenv(target.env_file)
+        print(f"checking target '{target.name}' ({target.repo})")
+        ok = print_report(check_target(target))
+        print("ready" if ok else "not ready: fix the FAIL items above")
+        return 0 if ok else 1
 
     if args.cmd == "dashboard":
         target = load_target(args.target)

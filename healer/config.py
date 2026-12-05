@@ -22,6 +22,9 @@ class Target:
     health_url: str
     test_cmd: list
     error_patterns: list = field(default_factory=lambda: ["Traceback"])
+    # First capture group must be the failing test id. Default matches pytest's summary lines.
+    failure_pattern: str = r"^FAILED (\S+::\S+)"
+    setup_cmd: list = field(default_factory=list)  # e.g. ["npm", "install"], run before tests
     requirements_dir: Path | None = None
     copy_into_live: list = field(default_factory=list)
     env: dict = field(default_factory=dict)
@@ -66,7 +69,7 @@ def load_target(path) -> Target:
         test_cmd=list(data["test_cmd"]),
     )
     optional = [
-        "error_patterns", "copy_into_live", "env", "allowed_paths", "denied_paths",
+        "error_patterns", "failure_pattern", "setup_cmd", "copy_into_live", "env", "allowed_paths", "denied_paths",
         "max_files", "max_lines", "max_attempts", "check_interval_s", "failure_threshold",
         "ready_timeout_s", "verify_window_s", "test_timeout_s", "cooldown_s", "model",
         "commit_author", "dashboard_port",
@@ -80,4 +83,17 @@ def load_target(path) -> Target:
         t.env_file = resolve(data["env_file"])
     if t.max_attempts < 1:
         raise ValueError("max_attempts must be at least 1")
+    try:
+        import re
+
+        re.compile(t.failure_pattern)
+        for p in t.error_patterns:
+            re.compile(p)
+    except re.error as exc:
+        raise ValueError(f"{path}: invalid regular expression: {exc}") from exc
+    if t.state_dir.resolve().is_relative_to(t.repo.resolve()):
+        raise ValueError(
+            f"{path}: state_dir must be outside the repo ({t.repo}); "
+            "the healer's worktrees and logs would end up inside your source tree"
+        )
     return t

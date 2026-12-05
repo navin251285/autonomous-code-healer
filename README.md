@@ -69,3 +69,12 @@ a fake in these tests.
   call needs a valid key in the target's env file. The app stayed up throughout.
 - Not built yet: requirements from GitHub issues, a Cloud Run deployer, replay checks against
   recorded data, and a human review queue for risky changes.
+
+## Adding another app
+
+See [docs/ONBOARDING.md](docs/ONBOARDING.md) and `targets/template.toml`. Always run the
+pre-flight check before the healer runs on a new target:
+
+```
+python -m healer check targets/<name>.toml
+```

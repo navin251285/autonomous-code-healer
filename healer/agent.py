@@ -14,8 +14,27 @@ from .supervisor import AppProcess
 
 CONTEXT_BUDGET = 60_000  # characters of source sent to the model per attempt
 FILE_LIMIT = 40_000
-TEST_SUMMARY = re.compile(r"\d+ (passed|failed|error)|no tests ran")
-FAILED_LINE = re.compile(r"^FAILED (\S+)", re.M)
+SUITE_ID = "<suite>"  # used when the runner fails but prints no per-test failures
+
+
+class SetupError(RuntimeError):
+    pass
+
+
+def run_tests(target, wt):
+    """Return (failing test ids, finished, output). Works with any test runner.
+
+    Failing ids come from `failure_pattern` (first capture group). If the runner fails but
+    prints no ids, the whole suite counts as one failing id, so the gate still works from the
+    exit code alone.
+    """
+    r = run(target.test_cmd, cwd=wt, timeout=target.test_timeout_s)
+    pattern = re.compile(target.failure_pattern, re.M)
+    failed = {m.group(1).strip() for m in pattern.finditer(r.output)}
+    if r.code != 0 and not failed:
+        failed = {SUITE_ID}
+    finished = r.code not in (124, 127)  # timeout or command not found
+    return failed, finished, r.output
 
 
 class Healer:
@@ -47,6 +66,10 @@ class Healer:
             src = self.t.repo / name
             if src.exists():
                 shutil.copy2(src, self.live / name)
+        try:
+            self._setup(self.live)
+        except SetupError as exc:
+            self.ledger.record("setup_failed", where="live", reason=str(exc)[:500])
         self.app.start()
         ok = self.app.wait_healthy(self.t.ready_timeout_s)
         self.ledger.record("started", healthy=ok, sha=self.state["good_sha"])
@@ -146,6 +169,7 @@ class Healer:
         base = self.state["good_sha"]
         try:
             self.repo.add_worktree(wt, branch, base)
+            self._setup(wt)
             files = self._context_files(wt, evidence)
             diff = self.proposer.propose(self._task(kind, summary), evidence, files, feedback)
             touched = changed_files(diff)
@@ -160,11 +184,11 @@ class Healer:
             baseline = self._baseline(wt, base)
             sha = self.repo.commit_diff(wt, diff, f"heal({kind}): {summary}"[:72], touched, self.scratch)
 
-            failed, sane, output = self._run_tests(wt)
+            failed, finished, output = self._run_tests(wt)
             new_failures = sorted(failed - baseline)
-            if not sane or new_failures:
+            if not finished or new_failures:
                 reason = (
-                    "tests did not run cleanly" if not sane
+                    "tests did not finish (timeout or missing command)" if not finished
                     else "new test failures: " + ", ".join(new_failures)
                 )
                 self.ledger.record("gate_failed", incident=iid, attempt=attempt, reason=reason, sha=sha)
@@ -214,19 +238,24 @@ class Healer:
     # ---- tests -----------------------------------------------------------
 
     def _run_tests(self, wt):
-        r = run(self.t.test_cmd, cwd=wt, timeout=self.t.test_timeout_s)
-        failed = set(FAILED_LINE.findall(r.output))
-        sane = bool(TEST_SUMMARY.search(r.output))
-        return failed, sane, r.output
+        return run_tests(self.t, wt)
+
+    def _setup(self, path):
+        if not self.t.setup_cmd:
+            return
+        r = run(self.t.setup_cmd, cwd=path, timeout=self.t.test_timeout_s)
+        if r.code != 0:
+            raise SetupError(f"setup command failed: {r.output[-500:]}")
 
     def _baseline(self, wt, sha):
         """Failing tests before any change. Cached per commit."""
-        key = sha
-        cached = self.state["baseline"].get(key)
+        cached = self.state["baseline"].get(sha)
         if cached is not None:
             return set(cached)
-        failed, _, _ = self._run_tests(wt)
-        self.state["baseline"][key] = sorted(failed)
+        failed, finished, _ = self._run_tests(wt)
+        if not finished:
+            raise SetupError("baseline test run did not finish; check test_cmd")
+        self.state["baseline"][sha] = sorted(failed)
         return failed
 
     # ---- context and wording --------------------------------------------
