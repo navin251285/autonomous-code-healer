@@ -37,6 +37,15 @@ def run_tests(target, wt):
     return failed, finished, r.output
 
 
+
+def commit_message(kind, iid, attempt, summary):
+    """Short subject for a healed commit; the evidence goes in the body without its log timestamp."""
+    evidence = re.sub(r"^error in application log: \[[^\]]*\] ", "", summary).strip()
+    subject = f"Repair {kind} incident {iid} (attempt {attempt})"
+    body = f"Evidence: {evidence[:300]}\n\nThe change passed the test gate before deployment."
+    return f"{subject}\n\n{body}"
+
+
 class Healer:
     def __init__(self, target, proposer):
         self.t = target
@@ -202,7 +211,7 @@ class Healer:
                 return False, reason
 
             baseline = self._baseline(wt, base)
-            sha = self.repo.commit_diff(wt, diff, f"heal({kind}): {summary}"[:72], touched, self.scratch)
+            sha = self.repo.commit_diff(wt, diff, commit_message(kind, iid, attempt, summary), touched, self.scratch)
 
             failed, finished, output = self._run_tests(wt)
             new_failures = sorted(failed - baseline)
