@@ -59,5 +59,11 @@ class AnthropicProposer:
             system=SYSTEM_PROMPT,
             messages=[{"role": "user", "content": prompt}],
         )
+        usage = getattr(resp, "usage", None)
+        self.last_usage = {
+            "model": self.model,
+            "input_tokens": getattr(usage, "input_tokens", None),
+            "output_tokens": getattr(usage, "output_tokens", None),
+        }
         text = "".join(getattr(block, "text", "") for block in resp.content)
         return extract_diff(text)

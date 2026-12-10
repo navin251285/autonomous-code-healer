@@ -189,6 +189,9 @@ class Healer:
             files = self._context_files(wt, evidence)
             self._count_model_call()
             diff = self.proposer.propose(self._task(kind, summary), evidence, files, feedback)
+            usage = getattr(self.proposer, "last_usage", None)
+            if usage:
+                self.ledger.record("model_usage", incident=iid, attempt=attempt, **usage)
             touched = changed_files(diff)
             self.ledger.record("proposed", incident=iid, attempt=attempt, files=touched)
 
