@@ -25,7 +25,7 @@ def test_secret_in_added_lines_is_blocked_without_echoing_it():
 
 
 def test_personal_email_is_blocked_but_placeholder_domains_are_not():
-    assert check_publication(["app.py"], "", "Navin <person@gmail.com>")
+    assert check_publication(["app.py"], "", "Navin <person" + "@gmail.com>")
     assert check_publication(["app.py"], "", "code-healer <healer@localhost>") == []
 
 
