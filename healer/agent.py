@@ -3,6 +3,7 @@ import hashlib
 import json
 import re
 import shutil
+import signal
 import subprocess
 import time
 from fnmatch import fnmatch
@@ -110,6 +111,10 @@ class Healer:
         self.ledger.record("stopped")
 
     def run_forever(self):
+        """Run until interrupted. SIGTERM is treated like Ctrl+C, so the app is always stopped."""
+        def _interrupt(signum, frame):
+            raise KeyboardInterrupt
+        previous = signal.signal(signal.SIGTERM, _interrupt)
         self.start()
         try:
             while True:
@@ -119,6 +124,7 @@ class Healer:
             pass
         finally:
             self.stop()
+            signal.signal(signal.SIGTERM, previous)
 
     # ---- detection -------------------------------------------------------
 

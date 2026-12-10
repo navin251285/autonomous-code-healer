@@ -3,7 +3,14 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-DEFAULT_ALLOWED = ["*.py", "*.html", "*.js", "*.css", "*.md", "*.toml", "*.txt", "*.json"]
+DEFAULT_ALLOWED = [
+    # web and scripting
+    "*.py", "*.html", "*.js", "*.jsx", "*.ts", "*.tsx", "*.vue", "*.css", "*.scss", "*.rb", "*.php", "*.sh",
+    # compiled languages and their module files
+    "*.go", "*.mod", "*.java", "*.kt", "*.rs", "*.cs", "*.c", "*.h", "*.cc", "*.cpp", "*.hpp", "*.swift",
+    # data, config and docs
+    "*.md", "*.toml", "*.txt", "*.json", "*.yaml", "*.yml", "*.xml", "*.sql",
+]
 DEFAULT_DENIED = [
     ".env", ".env.*", "*/.env", "*/.env.*",
     "*.pem", "*.key", ".git/*", "*/.git/*",
