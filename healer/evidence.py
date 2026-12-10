@@ -1,6 +1,14 @@
 """Evidence extracted from application logs."""
+import re
 
 TRACEBACK_START = "Traceback (most recent call last)"
+ACCESS_5XX = re.compile(r'"(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \S+ HTTP/[\d.]+" 5\d\d')
+
+
+def last_failing_request(text):
+    """Return the last access-log line whose response was a 5xx, or '' if none."""
+    found = [line for line in text.splitlines() if ACCESS_5XX.search(line)]
+    return found[-1].strip() if found else ""
 
 
 def last_traceback(text):

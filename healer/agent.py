@@ -9,7 +9,7 @@ from pathlib import Path
 
 from urllib.parse import urljoin
 
-from .evidence import last_traceback
+from .evidence import last_failing_request, last_traceback
 from .probes import fetch, probe_failed
 from .events import Ledger
 from .policy import Policy, changed_files
@@ -180,7 +180,15 @@ class Healer:
             if any(p.search(line) for p in patterns):
                 sig = hashlib.sha1(line.encode()).hexdigest()[:12]
                 excerpt = "\n".join(lines[i:i + 80])
-                self._incident("error", f"error in application log: {line.strip()[:160]}", excerpt, sig=sig)
+                parts = []
+                request = last_failing_request(text)
+                if request:
+                    parts.append("Failing request (access log): " + request)
+                tb = last_traceback(text)
+                if tb:
+                    parts.append(tb)
+                parts.append(excerpt)
+                self._incident("error", f"error in application log: {line.strip()[:160]}", "\n\n".join(parts), sig=sig)
                 return
 
     def _check_requirements(self):
