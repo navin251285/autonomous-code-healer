@@ -55,6 +55,9 @@ class Target:
     probes: list = field(default_factory=list)
     # Seconds between runs of the test suite on the live commit. 0 turns it off.
     test_every_s: float = 300.0
+    # File that counts model calls per UTC day. Shared by every target that names it, so the
+    # daily limit applies to all runs. Default: ~/.local/state/code-healer/model_calls.json
+    budget_file: str | None = None
 
 
 def load_target(path) -> Target:
@@ -85,7 +88,7 @@ def load_target(path) -> Target:
         "max_files", "max_lines", "max_attempts", "check_interval_s", "failure_threshold",
         "ready_timeout_s", "verify_window_s", "test_timeout_s", "cooldown_s", "model",
         "commit_author", "dashboard_port", "max_deploys_per_hour", "max_model_calls_per_day",
-        "known_failures", "auto_push", "probes", "test_every_s",
+        "known_failures", "auto_push", "probes", "test_every_s", "budget_file",
     ]
     for key in optional:
         if key in data:

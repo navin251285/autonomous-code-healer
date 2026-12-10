@@ -1,4 +1,7 @@
 """Kill switch, deploy-rate limit, and model budget."""
+import json
+from pathlib import Path
+
 from healer.agent import Healer
 from tests.helpers import FIXTURE, free_port, git, http_get, make_git_copy, diff_for
 from tests.test_e2e import FIXED_SHOP, FakeProposer, kinds, make_target
@@ -70,7 +73,7 @@ def test_model_calls_are_counted(tmp_path):
     try:
         http_get(port, "/divide?a=1&b=0")
         healer.tick()
-        counts = healer.state["model_calls"]
+        counts = json.loads(Path(healer.t.budget_file).read_text())
         assert sum(counts.values()) == 1
     finally:
         healer.stop()

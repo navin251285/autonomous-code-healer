@@ -57,6 +57,7 @@ def make_target(tmp_path, repo, port, suite="pytest", **overrides):
         test_timeout_s=60,
         cooldown_s=60,
         max_attempts=2,
+        budget_file=str(tmp_path / "budget.json"),
     )
     for key, value in overrides.items():
         setattr(t, key, value)

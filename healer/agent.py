@@ -1,5 +1,6 @@
 """The healing loop: detect, propose, verify, promote or roll back, and record everything."""
 import hashlib
+import json
 import re
 import shutil
 import time
@@ -16,6 +17,7 @@ from .repo import Repo
 from .shell import run
 from .supervisor import AppProcess
 
+DEFAULT_BUDGET_FILE = Path.home() / ".local/state/code-healer/model_calls.json"
 CONTEXT_BUDGET = 60_000  # characters of source sent to the model per attempt
 FILE_LIMIT = 40_000
 SUITE_ID = "<suite>"  # used when the runner fails but prints no per-test failures
@@ -67,7 +69,6 @@ class Healer:
         self.pause_file = target.state_dir / "PAUSE"
         self.state = self.ledger.load_state()
         self.state.setdefault("deploys", [])       # timestamps of promotions
-        self.state.setdefault("model_calls", {})   # calls per UTC day
         self.fail_count = 0
         self._last_test_run = 0.0
 
@@ -378,9 +379,29 @@ class Healer:
             "Make the smallest change that stops it. Do not modify tests."
         )
 
+    def _budget_path(self):
+        return Path(self.t.budget_file) if self.t.budget_file else DEFAULT_BUDGET_FILE
+
+    def _calls_today(self):
+        today = datetime.now(timezone.utc).date().isoformat()
+        try:
+            counts = json.loads(self._budget_path().read_text())
+        except (OSError, ValueError):
+            counts = {}
+        return int(counts.get(today, 0))
+
     def _count_model_call(self):
         today = datetime.now(timezone.utc).date().isoformat()
-        self.state["model_calls"][today] = self.state["model_calls"].get(today, 0) + 1
+        path = self._budget_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            counts = json.loads(path.read_text())
+        except (OSError, ValueError):
+            counts = {}
+        counts[today] = int(counts.get(today, 0)) + 1
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(counts))
+        tmp.replace(path)
         self._save()
 
     def _limit_reason(self):
@@ -389,8 +410,7 @@ class Healer:
         recent = [t for t in self.state["deploys"] if now - t < 3600]
         if len(recent) >= self.t.max_deploys_per_hour:
             return f"deploy limit reached: {len(recent)} in the last hour (max {self.t.max_deploys_per_hour})"
-        today = datetime.now(timezone.utc).date().isoformat()
-        used = self.state["model_calls"].get(today, 0)
+        used = self._calls_today()
         if used >= self.t.max_model_calls_per_day:
             return f"daily model budget reached: {used} calls today (max {self.t.max_model_calls_per_day})"
         return ""
