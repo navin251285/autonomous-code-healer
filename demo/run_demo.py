@@ -26,7 +26,7 @@ REPO = Path("/home/jupyter/calc-poc")
 HEALER = Path("/home/jupyter/code-healer")
 PYTHON = "/opt/micromamba/bin/python"
 STATE_ROOT = Path("/home/jupyter/state/demo")
-BRANCH = "demo-live"
+BRANCH_PREFIX = "demo-live"  # each run gets its own branch: demo-live-<timestamp>
 APP_PORT = 5000
 DASH_PORT = 8801
 MODEL_CAP_PER_DAY = 3
@@ -84,12 +84,12 @@ def port_free(port):
     return http(port, "/")[0] is None
 
 
-def prepare_branch():
-    if git("branch", "--list", BRANCH, check=False):
-        raise SystemExit(f"Branch {BRANCH} already exists. Delete it first: git branch -D {BRANCH}")
+def prepare_branch(branch):
+    if git("branch", "--list", branch, check=False):
+        raise SystemExit(f"Branch {branch} already exists. Choose another name.")
     if git("status", "--porcelain", "--untracked-files=no", check=False):
         raise SystemExit("calc-poc has uncommitted changes. Commit or stash them first.")
-    git("checkout", "-q", "-b", BRANCH, "main")
+    git("checkout", "-q", "-b", branch, "main")
     app = REPO / "app.py"
     text = app.read_text()
     if text.count(FAULT_OLD) != 1:
@@ -180,9 +180,10 @@ def main():
     events = state_dir / "events.jsonl"
     healer = None
     try:
-        log(f"creating branch {BRANCH} with the fault")
-        sha = prepare_branch()
-        log(f"branch {BRANCH} at {sha}")
+        branch = f"{BRANCH_PREFIX}-{ts}"
+        log(f"creating branch {branch} with the fault")
+        sha = prepare_branch(branch)
+        log(f"branch {branch} at {sha}")
         target = write_target(state_dir)
         healer = start_healer(target, state_dir)
         log(f"healer started (pid {healer.pid}). Dashboard: http://127.0.0.1:{DASH_PORT}/")
