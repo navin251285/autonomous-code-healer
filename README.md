@@ -98,7 +98,7 @@ Run all commands from the `code-healer` folder.
 python -m pytest -q
 ```
 
-Expected: `27 passed`. These tests use a fake model, so they cost nothing and need no API key.
+Expected: `33 passed`. These tests use a fake model, so they cost nothing and need no API key.
 
 ### 2. Check the calc target
 
@@ -120,7 +120,7 @@ python -m healer run targets/calc.toml
 
 The dashboard is at http://127.0.0.1:8800/. Leave this terminal running.
 
-### 4. Break the calc app
+### 4. Trigger the divide-by-zero fault
 
 Terminal 2:
 
@@ -178,7 +178,7 @@ ss -ltn | grep 5050 || echo "port 5050 free"
   run `run` again.
 - **Stuck paused:** run `python -m healer resume targets/calc.toml`.
 
-## Test: break calc-poc and watch the healer fix it
+## Test: fault injection on calc-poc and automated repair
 
 This uses the `calc-poc` target, which runs your calc-poc repo. Your working files are not
 changed. Fixes go to `heal/...` branches in calc-poc's git history.
@@ -210,7 +210,7 @@ changed. Fixes go to `heal/...` branches in calc-poc's git history.
    python -m healer run targets/calc-poc.toml
    ```
 
-2. **Break the app** (terminal 2). Dividing by zero is an error the healer can see:
+2. **Trigger the fault** (terminal 2). Division by zero is an error the healer can detect:
 
    ```
    curl -i "http://127.0.0.1:5000/calc?a=1&b=0&op=div"
