@@ -64,7 +64,7 @@ class Healer:
         self.scratch = target.state_dir / "scratch"
         self.app = AppProcess(
             target.start_cmd, self.live, target.state_dir / "logs" / "app.log",
-            target.health_url, target.env,
+            target.health_url, target.env, health_cmd=target.health_cmd,
         )
         self.pause_file = target.state_dir / "PAUSE"
         self.state = self.ledger.load_state()
@@ -124,7 +124,9 @@ class Healer:
             self.fail_count = 0
             status = self.app.exit_status()
             tb = last_traceback(self.app.log_tail(400))
-            self._incident("crash", f"the application process exited ({status})", tb or self.app.log_tail())
+            last_line = tb.splitlines()[-1] if tb else ""
+            sig = hashlib.sha1(f"crash|{status}|{last_line}".encode()).hexdigest()[:12]
+            self._incident("crash", f"the application process exited ({status})", tb or self.app.log_tail(), sig=sig)
         elif self.app.healthy():
             self.fail_count = 0
             self._scan_for_errors()
@@ -160,6 +162,8 @@ class Healer:
             self._incident("tests", f"new test failures: {', '.join(new)[:160]}", output[-3000:], sig=sig)
 
     def _run_probes(self):
+        if not self.t.health_url:
+            return  # probes need an HTTP URL
         for path in self.t.probes:
             status, body = fetch(urljoin(self.t.health_url, path))
             if probe_failed(status):
@@ -218,6 +222,8 @@ class Healer:
         blocked = self._limit_reason()
         if blocked:
             self.ledger.record("incident_escalated", incident=iid, attempts=0, last_feedback=blocked)
+            if sig:
+                self.state["cooldown"][sig] = time.time() + self.t.cooldown_s
             self._ensure_up()
             self.ledger.set_status(open_incident=None, escalated=iid, **self._snapshot())
             return False

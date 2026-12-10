@@ -10,7 +10,7 @@ DEFAULT_DENIED = [
     "test*", "*/test*", "tests/*", "*/tests/*", "conftest.py", "*/conftest.py",
 ]
 
-REQUIRED = ["name", "repo", "state_dir", "start_cmd", "health_url", "test_cmd"]
+REQUIRED = ["name", "repo", "state_dir", "start_cmd", "test_cmd"]
 
 
 @dataclass
@@ -19,8 +19,9 @@ class Target:
     repo: Path
     state_dir: Path
     start_cmd: list
-    health_url: str
     test_cmd: list
+    health_url: str | None = None  # HTTP health check; if unset, use health_cmd or process status
+    health_cmd: list = field(default_factory=list)  # command; exit 0 means healthy
     error_patterns: list = field(default_factory=lambda: ["Traceback"])
     # First capture group must be the failing test id. Default matches pytest's summary lines.
     failure_pattern: str = r"^FAILED (\S+::\S+)"
@@ -80,7 +81,7 @@ def load_target(path) -> Target:
         repo=resolve(data["repo"]),
         state_dir=resolve(data["state_dir"]),
         start_cmd=list(data["start_cmd"]),
-        health_url=data["health_url"],
+        health_url=data.get("health_url"),
         test_cmd=list(data["test_cmd"]),
     )
     optional = [
@@ -88,7 +89,7 @@ def load_target(path) -> Target:
         "max_files", "max_lines", "max_attempts", "check_interval_s", "failure_threshold",
         "ready_timeout_s", "verify_window_s", "test_timeout_s", "cooldown_s", "model",
         "commit_author", "dashboard_port", "max_deploys_per_hour", "max_model_calls_per_day",
-        "known_failures", "auto_push", "probes", "test_every_s", "budget_file",
+        "known_failures", "auto_push", "probes", "test_every_s", "budget_file", "health_cmd",
     ]
     for key in optional:
         if key in data:
@@ -97,6 +98,8 @@ def load_target(path) -> Target:
         t.requirements_dir = resolve(data["requirements_dir"])
     if "env_file" in data:
         t.env_file = resolve(data["env_file"])
+    if t.probes and not t.health_url:
+        raise ValueError(f"{path}: probes need an HTTP health_url to build request URLs")
     if t.max_attempts < 1:
         raise ValueError("max_attempts must be at least 1")
     if t.known_failures is not None and not (

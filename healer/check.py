@@ -79,10 +79,15 @@ def check_target(target, require_key=True):
                     else "not in known_failures: " + ", ".join(unlisted)[:300],
                 )
 
-        port_free = not AppProcess(target.start_cmd, wt, check_root / "app.log", target.health_url).healthy()
-        add("health port free", port_free, target.health_url if port_free else "something already answers at the health URL")
+        if target.health_url:
+            port_free = not AppProcess(target.start_cmd, wt, check_root / "app.log", target.health_url).healthy()
+            add("health port free", port_free, target.health_url if port_free else "something already answers at the health URL")
+        else:
+            port_free = True
+            add("health check", True, "by command" if target.health_cmd else "by process status (no HTTP URL)")
         if port_free:
-            app = AppProcess(target.start_cmd, wt, check_root / "app.log", target.health_url, target.env)
+            app = AppProcess(target.start_cmd, wt, check_root / "app.log", target.health_url, target.env,
+                             health_cmd=target.health_cmd)
             app.start()
             healthy = app.wait_healthy(target.ready_timeout_s)
             if healthy:

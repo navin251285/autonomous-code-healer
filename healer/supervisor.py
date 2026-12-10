@@ -9,11 +9,12 @@ from pathlib import Path
 
 
 class AppProcess:
-    def __init__(self, cmd, cwd, log_path, health_url, env=None):
+    def __init__(self, cmd, cwd, log_path, health_url, env=None, health_cmd=None):
         self.cmd = list(cmd)
         self.cwd = Path(cwd)
         self.log_path = Path(log_path)
         self.health_url = health_url
+        self.health_cmd = list(health_cmd or [])
         self.env = dict(env or {})
         self.proc = None
         self.read_offset = 0
@@ -63,6 +64,16 @@ class AppProcess:
         return f"exit code {code}"
 
     def healthy(self):
+        """Health by command (exit 0), by HTTP URL (200), or, with neither, by process status."""
+        if self.health_cmd:
+            try:
+                r = subprocess.run(self.health_cmd, cwd=self.cwd, timeout=10, capture_output=True,
+                                   env={**os.environ, **self.env})
+                return r.returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                return False
+        if not self.health_url:
+            return self.running()
         try:
             with urllib.request.urlopen(self.health_url, timeout=2) as r:
                 return r.status == 200
