@@ -41,3 +41,8 @@ def test_push_of_a_branch_with_an_env_file_is_refused(tmp_path):
     ok, detail = Repo(src).push_branch("heal/leak-a1")
     assert not ok and "dotfile" in detail
     assert "heal/leak-a1" not in git(tmp_path, "ls-remote", str(remote))
+
+
+def test_attribution_address_is_allowed_but_other_addresses_are_not():
+    assert check_publication(["app.py"], "", "Co-Authored-By: Claude <noreply@anthropic.com>") == []
+    assert check_publication(["app.py"], "", "Contact: person" + "@anthropic.com")

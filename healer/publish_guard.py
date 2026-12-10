@@ -19,6 +19,8 @@ SECRET_PATTERNS = {
 
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,}|localhost)")
 PLACEHOLDER_DOMAINS = {"localhost", "example.com", "example.org"}
+# Attribution address required in commit messages; not a personal address.
+ALLOWED_ADDRESSES = {"noreply@anthropic.com"}
 
 
 def path_problems(paths):
@@ -39,7 +41,7 @@ def content_problems(added_text, metadata_text):
             problems.append(f"possible {name} in added lines")
     for text in (added_text, metadata_text):
         for m in EMAIL.finditer(text):
-            if m.group(1) not in PLACEHOLDER_DOMAINS:
+            if m.group(1) not in PLACEHOLDER_DOMAINS and m.group(0) not in ALLOWED_ADDRESSES:
                 problems.append("personal email address in commit or content")
                 break
     return problems
