@@ -3,7 +3,9 @@ import hashlib
 import json
 import re
 import shutil
+import subprocess
 import time
+from fnmatch import fnmatch
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,14 +15,19 @@ from .evidence import last_failing_request, last_traceback
 from .probes import fetch, probe_failed
 from .events import Ledger
 from .policy import Policy, changed_files
-from .repo import Repo
+from .repo import GitError, Repo
 from .shell import run
 from .supervisor import AppProcess
 
 DEFAULT_BUDGET_FILE = Path.home() / ".local/state/code-healer/model_calls.json"
+AUTO_BASELINE_DEPTH = 10
 CONTEXT_BUDGET = 60_000  # characters of source sent to the model per attempt
 FILE_LIMIT = 40_000
 SUITE_ID = "<suite>"  # used when the runner fails but prints no per-test failures
+
+
+class HeldForReview(RuntimeError):
+    """A passing fix touched a review path; it stays on its heal/ branch."""
 
 
 class SetupError(RuntimeError):
@@ -244,10 +251,12 @@ class Healer:
         self.state["seq"] += 1
         iid = f"{datetime.now(timezone.utc):%Y%m%d%H%M%S}-{self.state['seq']:03d}"
         self.ledger.record("incident_opened", incident=iid, incident_kind=kind, summary=summary)
+        self._notify("incident_opened", incident=iid, incident_kind=kind, summary=summary)
         self.ledger.set_status(open_incident=iid, summary=summary, **self._snapshot())
         blocked = self._limit_reason()
         if blocked:
             self.ledger.record("incident_escalated", incident=iid, attempts=0, last_feedback=blocked)
+            self._notify("incident_escalated", incident=iid, reason=blocked)
             if sig:
                 self.state["cooldown"][sig] = time.time() + self.t.cooldown_s
             self._ensure_up()
@@ -255,13 +264,24 @@ class Healer:
             return False
         feedback = None
         for attempt in range(1, self.t.max_attempts + 1):
-            ok, feedback = self._attempt(iid, attempt, kind, summary, evidence, feedback)
+            try:
+                ok, feedback = self._attempt(iid, attempt, kind, summary, evidence, feedback)
+            except HeldForReview as held:
+                self.ledger.record("incident_escalated", incident=iid, attempts=attempt, reason="held for review", files=str(held))
+                self._notify("incident_held", incident=iid, files=str(held))
+                if sig:
+                    self.state["cooldown"][sig] = time.time() + self.t.cooldown_s
+                self._ensure_up()
+                self.ledger.set_status(open_incident=None, escalated=iid, **self._snapshot())
+                return False
             if ok:
                 self.ledger.record("incident_resolved", incident=iid, attempts=attempt, sha=self.state["good_sha"])
+                self._notify("incident_resolved", incident=iid, attempts=attempt)
                 self._ensure_up()
                 self.ledger.set_status(open_incident=None, **self._snapshot())
                 return True
         self.ledger.record("incident_escalated", incident=iid, attempts=self.t.max_attempts, last_feedback=(feedback or "")[-600:])
+        self._notify("incident_escalated", incident=iid, attempts=self.t.max_attempts)
         if sig:
             self.state["cooldown"][sig] = time.time() + self.t.cooldown_s
         self._ensure_up()
@@ -309,7 +329,13 @@ class Healer:
                 self.ledger.record("gate_failed", incident=iid, attempt=attempt, reason=reason, sha=sha)
                 return False, f"{reason}\n{output[-3000:]}"
             self.ledger.record("gate_passed", incident=iid, attempt=attempt, sha=sha, baseline_failures=sorted(baseline))
+            held = [f for f in touched if any(fnmatch(f, pat) for pat in self.t.review_paths)]
+            if held:
+                self.ledger.record("review_required", incident=iid, attempt=attempt, sha=sha, files=held)
+                raise HeldForReview(", ".join(held))
             return self._promote(iid, attempt, sha, base)
+        except HeldForReview:
+            raise
         except Exception as exc:  # the agent must survive a bad model reply or a git error
             reason = f"{type(exc).__name__}: {exc}"
             self.ledger.record("attempt_error", incident=iid, attempt=attempt, reason=reason[:500],
@@ -381,8 +407,30 @@ class Healer:
         failed, finished, _ = self._run_tests(wt)
         if not finished:
             raise SetupError("baseline test run did not finish; check test_cmd")
+        if failed and self.t.auto_baseline:
+            try:
+                green = self._last_green_ancestor(sha)
+            except GitError:
+                green = None  # no usable history: keep the measured baseline
+            if green:
+                self.ledger.record("baseline_from", sha=sha, green=green)
+                failed = set()  # the most recent passing commit has no failing tests
         self.state["baseline"][sha] = sorted(failed)
         return failed
+
+    def _last_green_ancestor(self, sha):
+        """Newest first-parent ancestor (up to AUTO_BASELINE_DEPTH) whose suite passes, or None."""
+        revs = self.repo._git("rev-list", "--first-parent", "-n", str(AUTO_BASELINE_DEPTH + 1), sha).split()[1:]
+        for rev in revs:
+            tmp = self.scratch / f"baseline-{rev[:12]}"
+            self.repo.detached_worktree(tmp, rev)
+            try:
+                failed, finished, _ = self._run_tests(tmp)
+                if finished and not failed:
+                    return rev
+            finally:
+                self.repo.drop_worktree(tmp)
+        return None
 
     # ---- context and wording --------------------------------------------
 
@@ -398,7 +446,8 @@ class Healer:
                 continue
             candidates.append((rel, p))
         # Files named in the evidence come first, so they survive the budget.
-        candidates.sort(key=lambda rp: (Path(rp[0]).name not in evidence, rp[0]))
+        # Files named in the traceback or evidence, by full path or file name, come first.
+        candidates.sort(key=lambda rp: (not (rp[0] in evidence or Path(rp[0]).name in evidence), rp[0]))
         files, used = {}, 0
         for rel, p in candidates:
             text = p.read_text(errors="replace")
@@ -418,6 +467,18 @@ class Healer:
             f"Fix the defect that caused this production problem: {summary}. "
             "Make the smallest change that stops it. Do not modify tests."
         )
+
+    def _notify(self, event, **fields):
+        """Send an incident event to notify_cmd. Failures are recorded and never stop healing."""
+        if not self.t.notify_cmd:
+            return
+        payload = json.dumps({"event": event, "target": self.t.name, **fields})
+        try:
+            r = subprocess.run(self.t.notify_cmd, input=payload, text=True, capture_output=True, timeout=15)
+            if r.returncode != 0:
+                self.ledger.record("notify_failed", event=event, reason=r.stderr.strip()[-200:])
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            self.ledger.record("notify_failed", event=event, reason=str(exc)[:200])
 
     def _budget_path(self):
         return Path(self.t.budget_file) if self.t.budget_file else DEFAULT_BUDGET_FILE

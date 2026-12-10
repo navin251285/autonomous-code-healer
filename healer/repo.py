@@ -56,6 +56,7 @@ class Repo:
     def ensure_live(self, path, sha):
         """Make `path` a detached worktree at `sha`, creating it if needed."""
         path = Path(path)
+        self._git("worktree", "prune")  # drop registrations whose folder was deleted
         if path.exists():
             self._git("checkout", "--detach", "-f", sha, cwd=path)
             return
@@ -68,6 +69,10 @@ class Repo:
     def add_worktree(self, path, branch, base):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._git("worktree", "add", "-b", branch, str(path), base)
+
+    def detached_worktree(self, path, sha):
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self._git("worktree", "add", "--detach", str(path), sha)
 
     def drop_worktree(self, path):
         path = Path(path)

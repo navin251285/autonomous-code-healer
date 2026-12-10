@@ -10,6 +10,13 @@ DEFAULT_DENIED = [
     "test*", "*/test*", "tests/*", "*/tests/*", "conftest.py", "*/conftest.py",
 ]
 
+# Failing-test patterns for common runners. The first capture group is the test id.
+FORMAT_FAILURE_PATTERNS = {
+    "pytest": r"^FAILED (\S+::\S+)",
+    "jest": r"^\s*● (?!Console)(.+)$",
+    "go": r"^\s*--- FAIL: (\S+)",
+}
+
 REQUIRED = ["name", "repo", "state_dir", "start_cmd", "test_cmd"]
 
 
@@ -25,6 +32,10 @@ class Target:
     # Crash-loop control: wait restart_backoff_s * 2^(n-1) seconds (max 300) after the nth crash,
     # and stop restarting after max_crashes crashes in a row. A healthy check resets the count.
     restart_backoff_s: float = 2.0
+    # Glob patterns. A fix that touches a matching file is kept on its heal/ branch and not promoted.
+    review_paths: list = field(default_factory=list)
+    # Command run for each incident event; the event is sent as JSON on stdin.
+    notify_cmd: list = field(default_factory=list)
     max_crashes: int = 5
     error_patterns: list = field(default_factory=lambda: ["Traceback"])
     # First capture group must be the failing test id. Default matches pytest's summary lines.
@@ -63,6 +74,10 @@ class Target:
     # File that counts model calls per UTC day. Shared by every target that names it, so the
     # daily limit applies to all runs. Default: ~/.local/state/code-healer/model_calls.json
     budget_file: str | None = None
+    # Test runner output format: pytest, jest or go. Sets failure_pattern unless it is given.
+    test_format: str = "pytest"
+    # Use the most recent passing ancestor commit as the baseline, when the starting commit fails.
+    auto_baseline: bool = True
 
 
 def load_target(path) -> Target:
@@ -93,7 +108,7 @@ def load_target(path) -> Target:
         "max_files", "max_lines", "max_attempts", "check_interval_s", "failure_threshold",
         "ready_timeout_s", "verify_window_s", "test_timeout_s", "cooldown_s", "model",
         "commit_author", "dashboard_port", "max_deploys_per_hour", "max_model_calls_per_day",
-        "known_failures", "auto_push", "probes", "test_every_s", "budget_file", "health_cmd", "restart_backoff_s", "max_crashes",
+        "known_failures", "auto_push", "probes", "test_every_s", "budget_file", "health_cmd", "restart_backoff_s", "max_crashes", "review_paths", "notify_cmd", "test_format", "auto_baseline",
     ]
     for key in optional:
         if key in data:
@@ -102,6 +117,10 @@ def load_target(path) -> Target:
         t.requirements_dir = resolve(data["requirements_dir"])
     if "env_file" in data:
         t.env_file = resolve(data["env_file"])
+    if t.test_format not in FORMAT_FAILURE_PATTERNS:
+        raise ValueError(f"{path}: test_format must be one of {', '.join(FORMAT_FAILURE_PATTERNS)}")
+    if "failure_pattern" not in data:
+        t.failure_pattern = FORMAT_FAILURE_PATTERNS[t.test_format]
     if t.probes and not t.health_url:
         raise ValueError(f"{path}: probes need an HTTP health_url to build request URLs")
     if t.max_attempts < 1:
