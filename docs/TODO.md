@@ -8,7 +8,7 @@ gives the model the evidence it needs to fix it.
 | 1 | Crash details: record the exit code or signal, and send the last Python traceback (not only the last 30 log lines) | done |
 | 2 | Active probes in the target file (`probes = [...]`): a 5xx response or no answer opens an incident | done (live: GET /boom returned 500, probe incident opened and escalated with zero model calls) |
 | 3 | Scheduled test run on the live commit; open an incident only for failures not in `known_failures` | done (live: scheduled test run found silent faults on Python and Node; repairs deployed) |
-| 11 | Malformed model diffs (`corrupt patch`): `git apply --recount` now tolerates wrong hunk counts; failed diffs are recorded as `diff_head`. Not reproduced live since | partly done (recount applied; diff head recorded; not reproduced live since) |
+| 11 | Malformed model diffs (`corrupt patch`) | done. Cause found: model diffs have blank context lines without their leading space and wrong hunk counts. Fixed by normalising blank context lines and applying with `--recount`. Before: 3 of 6 real replies failed on the todo fault. After: 6 of 6 on the same replies, and 3 of 3 live repairs on the first attempt |
 | 12 | Daily model budget is counted per state folder, so a new state folder resets it; count across all runs | done (shared budget file) |
 | 4 | Error context for the model: the failing request, its response, and the traceback | done (request and traceback from the log; response body not logged) |
 | 5 | Apps with no HTTP endpoint: health check by command or by process status | done (live: worker with no HTTP endpoint, crash detected with exit code, zero model calls) |
