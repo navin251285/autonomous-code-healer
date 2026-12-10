@@ -84,8 +84,9 @@ class Repo:
         patch = scratch_dir / f"{uuid.uuid4().hex}.patch"
         patch.write_text(diff_text)
         try:
-            self._git("apply", "--check", str(patch), cwd=wt)
-            self._git("apply", str(patch), cwd=wt)
+            # --recount fixes hunk line counts the model got wrong; the content must still match.
+            self._git("apply", "--recount", "--check", str(patch), cwd=wt)
+            self._git("apply", "--recount", str(patch), cwd=wt)
         finally:
             patch.unlink(missing_ok=True)
         self._git("add", "--", *files, cwd=wt)
