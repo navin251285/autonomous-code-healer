@@ -7,7 +7,9 @@ gives the model the evidence it needs to fix it.
 |---|------|--------|
 | 1 | Crash details: record the exit code or signal, and send the last Python traceback (not only the last 30 log lines) | done (uncommitted) |
 | 2 | Active probes in the target file (`probes = [...]`): a 5xx response or no answer opens an incident | done (uncommitted; not yet run end to end) |
-| 3 | Scheduled test run on the live commit; open an incident only for failures not in `known_failures` | open |
+| 3 | Scheduled test run on the live commit; open an incident only for failures not in `known_failures` | detection done and validated; repair failed on a malformed diff (see 11) |
+| 11 | Malformed model diffs (`corrupt patch`): diagnose from the recorded `diff_head`, then validate and retry | open |
+| 12 | Daily model budget is counted per state folder, so a new state folder resets it; count across all runs | open |
 | 4 | Error context for the model: the failing request, its response, and the traceback | open |
 | 5 | Apps with no HTTP endpoint: health check by command or by process status | open |
 | 6 | Test output adapters for Jest and `go test`, so the target only names the runner | open |

@@ -69,6 +69,7 @@ class Healer:
         self.state.setdefault("deploys", [])       # timestamps of promotions
         self.state.setdefault("model_calls", {})   # calls per UTC day
         self.fail_count = 0
+        self._last_test_run = 0.0
 
     # ---- lifecycle -------------------------------------------------------
 
@@ -127,6 +128,7 @@ class Healer:
             self.fail_count = 0
             self._scan_for_errors()
             self._run_probes()
+            self._run_scheduled_tests()
         else:
             self.fail_count += 1
             if self.fail_count >= self.t.failure_threshold:
@@ -135,6 +137,26 @@ class Healer:
         self._check_requirements()
         self._save()
         self.ledger.set_status(open_incident=None, **self._snapshot())
+
+    def _run_scheduled_tests(self):
+        """Run the suite on the live commit. Only failures not in the baseline open an incident."""
+        if self.t.test_every_s <= 0 or time.time() - self._last_test_run < self.t.test_every_s:
+            return
+        self._last_test_run = time.time()
+        try:
+            baseline = self._baseline(self.live, self.state["good_sha"])
+        except SetupError as exc:
+            self.ledger.record("test_run_failed", reason=str(exc)[:300])
+            return
+        failed, finished, output = self._run_tests(self.live)
+        if not finished:
+            self.ledger.record("test_run_failed", reason="test command did not finish")
+            return
+        new = sorted(failed - baseline)
+        self.ledger.record("test_run", failed=sorted(failed), new_failures=new)
+        if new:
+            sig = hashlib.sha1("|".join(new).encode()).hexdigest()[:12]
+            self._incident("tests", f"new test failures: {', '.join(new)[:160]}", output[-3000:], sig=sig)
 
     def _run_probes(self):
         for path in self.t.probes:
@@ -210,6 +232,10 @@ class Healer:
         branch = f"heal/{iid}-a{attempt}"
         wt = self.worktrees / f"{iid}-a{attempt}"
         base = self.state["good_sha"]
+        blocked = self._limit_reason()
+        if blocked:  # checked before every attempt, not only when an incident opens
+            return False, blocked
+        diff = None
         try:
             self.repo.add_worktree(wt, branch, base)
             self._setup(wt)
@@ -245,7 +271,8 @@ class Healer:
             return self._promote(iid, attempt, sha, base)
         except Exception as exc:  # the agent must survive a bad model reply or a git error
             reason = f"{type(exc).__name__}: {exc}"
-            self.ledger.record("attempt_error", incident=iid, attempt=attempt, reason=reason[:500])
+            self.ledger.record("attempt_error", incident=iid, attempt=attempt, reason=reason[:500],
+                               diff_head=(diff or "")[:1500])
             return False, reason
         finally:
             self.repo.drop_worktree(wt)

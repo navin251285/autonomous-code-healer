@@ -53,6 +53,8 @@ class Target:
     auto_push: bool = False
     # Paths the healer requests on every check, e.g. "/calc?a=3&b=4&op=mul". A 5xx or no answer opens an incident.
     probes: list = field(default_factory=list)
+    # Seconds between runs of the test suite on the live commit. 0 turns it off.
+    test_every_s: float = 300.0
 
 
 def load_target(path) -> Target:
@@ -83,7 +85,7 @@ def load_target(path) -> Target:
         "max_files", "max_lines", "max_attempts", "check_interval_s", "failure_threshold",
         "ready_timeout_s", "verify_window_s", "test_timeout_s", "cooldown_s", "model",
         "commit_author", "dashboard_port", "max_deploys_per_hour", "max_model_calls_per_day",
-        "known_failures", "auto_push", "probes",
+        "known_failures", "auto_push", "probes", "test_every_s",
     ]
     for key in optional:
         if key in data:
