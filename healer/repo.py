@@ -30,6 +30,11 @@ class Repo:
             raise GitError(f"git {' '.join(args[:2])} failed: {r.output.strip()[-800:]}")
         return r.output
 
+    def push_branch(self, branch, remote="origin"):
+        """Push one branch to the remote. Returns (ok, message) and never raises."""
+        r = run(["git", "push", remote, f"{branch}:{branch}"], cwd=self.path, timeout=180)
+        return r.code == 0, r.output.strip()[-400:]
+
     def head(self, ref="HEAD"):
         return self._git("rev-parse", ref).strip()
 

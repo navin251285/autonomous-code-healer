@@ -212,6 +212,7 @@ class Healer:
 
             baseline = self._baseline(wt, base)
             sha = self.repo.commit_diff(wt, diff, commit_message(kind, iid, attempt, summary), touched, self.scratch)
+            self._push(iid, attempt, branch)
 
             failed, finished, output = self._run_tests(wt)
             new_failures = sorted(failed - baseline)
@@ -230,6 +231,13 @@ class Healer:
             return False, reason
         finally:
             self.repo.drop_worktree(wt)
+
+    def _push(self, iid, attempt, branch):
+        """Publish the attempt's branch. A failed push is recorded and does not stop healing."""
+        if not self.t.auto_push:
+            return
+        ok, detail = self.repo.push_branch(branch)
+        self.ledger.record("pushed" if ok else "push_failed", incident=iid, attempt=attempt, branch=branch, detail=detail)
 
     def _promote(self, iid, attempt, sha, previous):
         self.repo.checkout(self.live, sha)

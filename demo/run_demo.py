@@ -117,6 +117,7 @@ dashboard_port = {DASH_PORT}
 max_model_calls_per_day = {MODEL_CAP_PER_DAY}
 max_deploys_per_hour = 3
 known_failures = {json.dumps(KNOWN_FAILURES)}
+auto_push = true
 
 [env]
 APP_PORT = "{APP_PORT}"
