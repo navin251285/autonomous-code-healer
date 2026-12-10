@@ -6,6 +6,10 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from urllib.parse import urljoin
+
+from .evidence import last_traceback
+from .probes import fetch, probe_failed
 from .events import Ledger
 from .policy import Policy, changed_files
 from .repo import Repo
@@ -116,10 +120,13 @@ class Healer:
             return
         if not self.app.running():
             self.fail_count = 0
-            self._incident("crash", "the application process exited", self.app.log_tail())
+            status = self.app.exit_status()
+            tb = last_traceback(self.app.log_tail(400))
+            self._incident("crash", f"the application process exited ({status})", tb or self.app.log_tail())
         elif self.app.healthy():
             self.fail_count = 0
             self._scan_for_errors()
+            self._run_probes()
         else:
             self.fail_count += 1
             if self.fail_count >= self.t.failure_threshold:
@@ -128,6 +135,17 @@ class Healer:
         self._check_requirements()
         self._save()
         self.ledger.set_status(open_incident=None, **self._snapshot())
+
+    def _run_probes(self):
+        for path in self.t.probes:
+            status, body = fetch(urljoin(self.t.health_url, path))
+            if probe_failed(status):
+                tb = last_traceback(self.app.log_tail(400))
+                evidence = f"GET {path} -> {status}\n{body}\n\n" + (tb or self.app.log_tail(400))
+                sig = hashlib.sha1(f"{path}|{status}".encode()).hexdigest()[:12]
+                shown = status if status is not None else "no response"
+                self._incident("probe", f"GET {path} returned {shown}", evidence, sig=sig)
+                return
 
     def _scan_for_errors(self):
         text = self.app.new_log_text()

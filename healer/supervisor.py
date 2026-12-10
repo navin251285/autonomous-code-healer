@@ -53,6 +53,15 @@ class AppProcess:
     def running(self):
         return self.proc is not None and self.proc.poll() is None
 
+    def exit_status(self):
+        """How the process ended: 'exit code N', 'killed by signal N', or 'still running'."""
+        if self.proc is None or self.proc.poll() is None:
+            return "still running"
+        code = self.proc.returncode
+        if code < 0:
+            return f"killed by signal {-code}"
+        return f"exit code {code}"
+
     def healthy(self):
         try:
             with urllib.request.urlopen(self.health_url, timeout=2) as r:

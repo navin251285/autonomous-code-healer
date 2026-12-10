@@ -1,0 +1,17 @@
+# Healer to-do list
+
+Goal: the healer detects any kind of failure in any app, not only a failed heartbeat, and
+gives the model the evidence it needs to fix it.
+
+| # | Item | Status |
+|---|------|--------|
+| 1 | Crash details: record the exit code or signal, and send the last Python traceback (not only the last 30 log lines) | done (uncommitted) |
+| 2 | Active probes in the target file (`probes = [...]`): a 5xx response or no answer opens an incident | done (uncommitted; not yet run end to end) |
+| 3 | Scheduled test run on the live commit; open an incident only for failures not in `known_failures` | open |
+| 4 | Error context for the model: the failing request, its response, and the traceback | open |
+| 5 | Apps with no HTTP endpoint: health check by command or by process status | open |
+| 6 | Test output adapters for Jest and `go test`, so the target only names the runner | open |
+| 7 | Automatic baseline from a known-good commit, instead of a hand-written `known_failures` list | open |
+| 8 | Choose the files sent to the model from the files named in the traceback | open |
+| 9 | Notifications when an incident opens or escalates | open |
+| 10 | Review queue for risky changes before they are promoted | open |
