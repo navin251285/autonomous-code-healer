@@ -14,7 +14,7 @@ gives the model the evidence it needs to fix it.
 | 5 | Apps with no HTTP endpoint: health check by command or by process status | done (live: worker with no HTTP endpoint, crash detected with exit code, zero model calls) |
 | 13 | Crash loops: the app restarts at once and crashes again. Back off restarts and stop after N crashes | done (live: 3 restarts, then crash_loop) |
 | 14 | If the state folder is deleted, the stale git worktree blocks restart; prune worktrees on start | done (prune on start; tested after deleting the live folder) |
-| 6 | Test output adapters for Jest and `go test`, so the target only names the runner | done for Jest (live, repaired and deployed) and go test (live detection; repair not yet run, daily budget used up) |
+| 6 | Test output adapters for Jest and `go test`, so the target only names the runner | done (live: Jest and go test both detected, repaired and deployed; go repair in one model call) |
 | 7 | Automatic baseline from a known-good commit, instead of a hand-written `known_failures` list | done (live: Jest app baseline came from the newest passing commit) |
 | 8 | Choose the files sent to the model from the files named in the traceback | done (traceback paths first; default file types now include Go, Java, Rust, TypeScript and more) |
 | 9 | Notifications when an incident opens or escalates | done (live: incident_opened, incident_escalated, incident_resolved and incident_held all delivered) |
