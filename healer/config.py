@@ -22,6 +22,10 @@ class Target:
     test_cmd: list
     health_url: str | None = None  # HTTP health check; if unset, use health_cmd or process status
     health_cmd: list = field(default_factory=list)  # command; exit 0 means healthy
+    # Crash-loop control: wait restart_backoff_s * 2^(n-1) seconds (max 300) after the nth crash,
+    # and stop restarting after max_crashes crashes in a row. A healthy check resets the count.
+    restart_backoff_s: float = 2.0
+    max_crashes: int = 5
     error_patterns: list = field(default_factory=lambda: ["Traceback"])
     # First capture group must be the failing test id. Default matches pytest's summary lines.
     failure_pattern: str = r"^FAILED (\S+::\S+)"
@@ -89,7 +93,7 @@ def load_target(path) -> Target:
         "max_files", "max_lines", "max_attempts", "check_interval_s", "failure_threshold",
         "ready_timeout_s", "verify_window_s", "test_timeout_s", "cooldown_s", "model",
         "commit_author", "dashboard_port", "max_deploys_per_hour", "max_model_calls_per_day",
-        "known_failures", "auto_push", "probes", "test_every_s", "budget_file", "health_cmd",
+        "known_failures", "auto_push", "probes", "test_every_s", "budget_file", "health_cmd", "restart_backoff_s", "max_crashes",
     ]
     for key in optional:
         if key in data:

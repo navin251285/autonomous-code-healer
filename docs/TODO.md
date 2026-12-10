@@ -12,7 +12,7 @@ gives the model the evidence it needs to fix it.
 | 12 | Daily model budget is counted per state folder, so a new state folder resets it; count across all runs | done (shared budget file; seeded with today's 16 calls) |
 | 4 | Error context for the model: the failing request, its response, and the traceback | done (request and traceback from the log; the response body is not logged, so it is not included) |
 | 5 | Apps with no HTTP endpoint: health check by command or by process status | done (checked by a worker app with zero model calls; crash detected with exit code) |
-| 13 | Crash loops: the app restarts at once and crashes again. Back off restarts and stop after N crashes | open |
+| 13 | Crash loops: the app restarts at once and crashes again. Back off restarts and stop after N crashes | done (live: 3 restarts, then crash_loop; the healer must be restarted to try again) |
 | 14 | If the state folder is deleted, the stale git worktree blocks restart; prune worktrees on start | open |
 | 6 | Test output adapters for Jest and `go test`, so the target only names the runner | open |
 | 7 | Automatic baseline from a known-good commit, instead of a hand-written `known_failures` list | open |

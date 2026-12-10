@@ -71,6 +71,9 @@ class Healer:
         self.state.setdefault("deploys", [])       # timestamps of promotions
         self.fail_count = 0
         self._last_test_run = 0.0
+        self.crash_streak = 0          # consecutive crashes since the last healthy check
+        self.next_restart_at = 0.0     # no restart before this time
+        self.crash_loop_reported = False
 
     # ---- lifecycle -------------------------------------------------------
 
@@ -122,6 +125,10 @@ class Healer:
             return
         if not self.app.running():
             self.fail_count = 0
+            if not self._may_restart():
+                self.ledger.set_status(open_incident=None, **self._snapshot())
+                self._save()
+                return
             status = self.app.exit_status()
             tb = last_traceback(self.app.log_tail(400))
             last_line = tb.splitlines()[-1] if tb else ""
@@ -129,6 +136,8 @@ class Healer:
             self._incident("crash", f"the application process exited ({status})", tb or self.app.log_tail(), sig=sig)
         elif self.app.healthy():
             self.fail_count = 0
+            self.crash_streak = 0
+            self.crash_loop_reported = False
             self._scan_for_errors()
             self._run_probes()
             self._run_scheduled_tests()
@@ -140,6 +149,21 @@ class Healer:
         self._check_requirements()
         self._save()
         self.ledger.set_status(open_incident=None, **self._snapshot())
+
+    def _may_restart(self):
+        """Count this crash and decide whether the app may be restarted now."""
+        now = time.time()
+        if self.crash_streak >= self.t.max_crashes:
+            if not self.crash_loop_reported:
+                self.crash_loop_reported = True
+                self.ledger.record("crash_loop", crashes=self.crash_streak,
+                                   reason="stopped restarting; restart the healer to try again")
+            return False
+        if now < self.next_restart_at:
+            return False  # still backing off; this crash was already counted
+        self.crash_streak += 1
+        self.next_restart_at = now + min(self.t.restart_backoff_s * 2 ** (self.crash_streak - 1), 300.0)
+        return True
 
     def _run_scheduled_tests(self):
         """Run the suite on the live commit. Only failures not in the baseline open an incident."""
@@ -214,6 +238,8 @@ class Healer:
         self.ledger.record("detected", incident_kind=kind, summary=summary)
         if sig and self._cooling_down(sig):
             self.ledger.record("skipped", incident_kind=kind, reason="cooldown", signature=sig)
+            if not self.app.running():
+                self._ensure_up()  # a skipped crash must still leave the app running
             return False
         self.state["seq"] += 1
         iid = f"{datetime.now(timezone.utc):%Y%m%d%H%M%S}-{self.state['seq']:03d}"
