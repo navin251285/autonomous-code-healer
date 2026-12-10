@@ -45,6 +45,10 @@ class Target:
     dashboard_port: int = 8800
     max_deploys_per_hour: int = 5      # promotions allowed per rolling hour
     max_model_calls_per_day: int = 50  # model calls allowed per UTC day
+    # Failing tests the owner accepts as pre-existing. If set, the gate uses this list instead
+    # of measuring the starting commit, so a healer started on a broken commit cannot
+    # record its own breakage as the baseline.
+    known_failures: list | None = None
 
 
 def load_target(path) -> Target:
@@ -75,6 +79,7 @@ def load_target(path) -> Target:
         "max_files", "max_lines", "max_attempts", "check_interval_s", "failure_threshold",
         "ready_timeout_s", "verify_window_s", "test_timeout_s", "cooldown_s", "model",
         "commit_author", "dashboard_port", "max_deploys_per_hour", "max_model_calls_per_day",
+        "known_failures",
     ]
     for key in optional:
         if key in data:
@@ -85,6 +90,10 @@ def load_target(path) -> Target:
         t.env_file = resolve(data["env_file"])
     if t.max_attempts < 1:
         raise ValueError("max_attempts must be at least 1")
+    if t.known_failures is not None and not (
+        isinstance(t.known_failures, list) and all(isinstance(x, str) for x in t.known_failures)
+    ):
+        raise ValueError(f"{path}: known_failures must be a list of test ids")
     try:
         import re
 

@@ -266,7 +266,9 @@ class Healer:
             raise SetupError(f"setup command failed: {r.output[-500:]}")
 
     def _baseline(self, wt, sha):
-        """Failing tests before any change. Cached per commit."""
+        """Failing tests before any change. Cached per commit, or the owner's list if one is set."""
+        if self.t.known_failures is not None:
+            return set(self.t.known_failures)
         cached = self.state["baseline"].get(sha)
         if cached is not None:
             return set(cached)

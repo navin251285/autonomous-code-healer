@@ -70,6 +70,14 @@ def check_target(target, require_key=True):
             if failed:
                 names = ", ".join(sorted(failed))
                 add("baseline failures listed", True, names[:300])
+            if target.known_failures is not None and SUITE_ID not in failed:
+                unlisted = sorted(failed - set(target.known_failures))
+                add(
+                    "known failures cover HEAD",
+                    not unlisted,
+                    "all failing tests are in known_failures" if not unlisted
+                    else "not in known_failures: " + ", ".join(unlisted)[:300],
+                )
 
         port_free = not AppProcess(target.start_cmd, wt, check_root / "app.log", target.health_url).healthy()
         add("health port free", port_free, target.health_url if port_free else "something already answers at the health URL")
