@@ -7,6 +7,7 @@ import shutil
 import uuid
 from pathlib import Path
 
+from .publish_guard import check_publication
 from .shell import run
 
 
@@ -30,8 +31,22 @@ class Repo:
             raise GitError(f"git {' '.join(args[:2])} failed: {r.output.strip()[-800:]}")
         return r.output
 
+    def publication_problems(self, branch):
+        """Checks on the branch's last commit before it leaves this machine."""
+        paths = self._git("show", "--format=", "--name-only", branch).split()
+        added = self._git("show", "--format=", "--unified=0", "--no-color", branch)
+        added_text = "\n".join(l[1:] for l in added.splitlines() if l.startswith("+") and not l.startswith("+++"))
+        metadata = self._git("log", "-1", "--format=%an <%ae>%n%cn <%ce>%n%B", branch)
+        return check_publication(paths, added_text, metadata)
+
     def push_branch(self, branch, remote="origin"):
         """Push one branch to the remote. Returns (ok, message) and never raises."""
+        try:
+            problems = self.publication_problems(branch)
+        except GitError as exc:
+            return False, f"blocked: could not inspect the branch ({exc})"
+        if problems:
+            return False, "blocked before push: " + "; ".join(sorted(set(problems)))
         r = run(["git", "push", remote, f"{branch}:{branch}"], cwd=self.path, timeout=180)
         return r.code == 0, r.output.strip()[-400:]
 

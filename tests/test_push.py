@@ -8,7 +8,10 @@ def test_push_branch_publishes_to_origin(tmp_path):
     git(tmp_path, "init", "--bare", "-q", str(remote))
     src = make_git_copy(FIXTURE, tmp_path / "src")
     git(src, "remote", "add", "origin", str(remote))
-    git(src, "branch", "heal/test-a1")
+    git(src, "checkout", "-q", "-b", "heal/test-a1")
+    (src / "notes.md").write_text("A small change on a heal branch.\n")
+    git(src, "add", "notes.md")
+    git(src, "-c", "user.name=code-healer", "-c", "user.email=healer@localhost", "commit", "-q", "-m", "Repair test")
     ok, _ = Repo(src).push_branch("heal/test-a1")
     assert ok
     assert "refs/heads/heal/test-a1" in git(tmp_path, "ls-remote", str(remote))
