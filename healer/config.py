@@ -83,6 +83,8 @@ class Target:
     budget_file: str | None = None
     # Test runner output format: pytest, jest or go. Sets failure_pattern unless it is given.
     test_format: str = "pytest"
+    # Extra environment variables for the test command, e.g. CGO_ENABLED=0 for Go.
+    test_env: dict = field(default_factory=dict)
     # Use the most recent passing ancestor commit as the baseline, when the starting commit fails.
     auto_baseline: bool = True
 
@@ -115,7 +117,7 @@ def load_target(path) -> Target:
         "max_files", "max_lines", "max_attempts", "check_interval_s", "failure_threshold",
         "ready_timeout_s", "verify_window_s", "test_timeout_s", "cooldown_s", "model",
         "commit_author", "dashboard_port", "max_deploys_per_hour", "max_model_calls_per_day",
-        "known_failures", "auto_push", "probes", "test_every_s", "budget_file", "health_cmd", "restart_backoff_s", "max_crashes", "review_paths", "notify_cmd", "test_format", "auto_baseline",
+        "known_failures", "auto_push", "probes", "test_every_s", "budget_file", "health_cmd", "restart_backoff_s", "max_crashes", "review_paths", "notify_cmd", "test_format", "auto_baseline", "test_env",
     ]
     for key in optional:
         if key in data:

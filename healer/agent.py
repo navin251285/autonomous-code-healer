@@ -1,6 +1,7 @@
 """The healing loop: detect, propose, verify, promote or roll back, and record everything."""
 import hashlib
 import json
+import os
 import re
 import shutil
 import signal
@@ -42,7 +43,8 @@ def run_tests(target, wt):
     prints no ids, the whole suite counts as one failing id, so the gate still works from the
     exit code alone.
     """
-    r = run(target.test_cmd, cwd=wt, timeout=target.test_timeout_s)
+    env = {**os.environ, **target.test_env} if target.test_env else None
+    r = run(target.test_cmd, cwd=wt, timeout=target.test_timeout_s, env=env)
     pattern = re.compile(target.failure_pattern, re.M)
     failed = {m.group(1).strip() for m in pattern.finditer(r.output)}
     if r.code != 0 and not failed:
