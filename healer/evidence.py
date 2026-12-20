@@ -12,6 +12,14 @@ def last_failing_request(text):
     return found[-1].strip() if found else ""
 
 
+def first_failing_request(text):
+    """Return the first access-log line whose response was a 5xx, or '' if none."""
+    for line in text.splitlines():
+        if ACCESS_5XX.search(line):
+            return line.strip()
+    return ""
+
+
 def replayable_path(access_line):
     """Return the path of a failing GET/HEAD request from an access-log line, or None.
 

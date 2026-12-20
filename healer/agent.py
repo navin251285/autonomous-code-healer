@@ -13,7 +13,7 @@ from pathlib import Path
 
 from urllib.parse import urljoin
 
-from .evidence import last_failing_request, last_traceback, replayable_path
+from .evidence import first_failing_request, last_failing_request, last_traceback, replayable_path
 from .probes import fetch, probe_failed
 from .events import Ledger
 from .policy import Policy, changed_files
@@ -230,7 +230,9 @@ class Healer:
                 sig = hashlib.sha1(line.encode()).hexdigest()[:12]
                 excerpt = "\n".join(lines[i:i + 80])
                 parts = []
-                request = last_failing_request(text)
+                # The request that hit this error is logged right after it; other 5xx lines in the
+                # same chunk may belong to other requests (e.g. a gateway's 502 for another service).
+                request = first_failing_request("\n".join(lines[i:])) or last_failing_request(text)
                 if request:
                     parts.append("Failing request (access log): " + request)
                 replay = replayable_path(request)

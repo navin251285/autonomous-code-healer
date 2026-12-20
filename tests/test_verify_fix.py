@@ -108,6 +108,31 @@ def test_a_traceback_from_an_earlier_run_does_not_turn_a_kill_into_a_code_crash(
         healer.stop()
 
 
+def test_the_request_replayed_is_the_one_that_hit_the_error_not_a_later_5xx(tmp_path):
+    # A gateway log: the empty-input crash, then a correct 502 for a different, upstream failure.
+    log = (
+        "[2026-12-20 16:34:05,100] ERROR in app: Exception on /api/calc [GET]\n"
+        "Traceback (most recent call last):\n"
+        '  File "gateway_app.py", line 64, in api_calc\n'
+        "ValueError: could not convert string to float: ''\n"
+        '127.0.0.1 - - [20/Dec/2026 16:34:05] "GET /api/calc?a=&b=3&op=add HTTP/1.1" 500 -\n'
+        "[2026-12-20 16:34:06,200] WARNING in gateway_app: history-service returned 500\n"
+        '127.0.0.1 - - [20/Dec/2026 16:34:06] "GET /api/history?limit=all HTTP/1.1" 502 -\n'
+    )
+    src = make_git_copy(FIXTURE, tmp_path / "src")
+    healer = Healer(make_target(tmp_path, src, free_port(), error_patterns=["Exception on"]),
+                    FakeProposer(lambda f, b: ""))
+    healer.app = type("Log", (), {"new_log_text": lambda s: log})()
+    seen = {}
+    healer._incident = lambda kind, summary, evidence, sig=None, replay=None: seen.update(
+        replay=replay, evidence=evidence)
+
+    healer._scan_for_errors()
+
+    assert seen["replay"] == "/api/calc?a=&b=3&op=add"
+    assert "GET /api/calc?a=&b=3&op=add" in seen["evidence"]
+
+
 def test_only_get_and_head_requests_are_replayed():
     line = '127.0.0.1 - - [20/Dec/2026 13:01:48] "GET /calc?a=1&b=0&op=div HTTP/1.1" 500 -'
     assert replayable_path(line) == "/calc?a=1&b=0&op=div"
