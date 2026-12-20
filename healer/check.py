@@ -51,7 +51,7 @@ def check_target(target, require_key=True):
     try:
         check_root.mkdir(parents=True, exist_ok=True)
         head = repo.head()
-        repo.add_worktree(wt, f"healer-check-{check_root.name}", head)
+        repo.detached_worktree(wt, head)  # no branch, so a check leaves nothing in the repo
         add("checkout at HEAD", True, head[:12])
 
         if target.setup_cmd:

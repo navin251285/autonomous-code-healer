@@ -2,7 +2,7 @@ import pytest
 
 from healer.check import check_target
 from healer.config import load_target
-from tests.helpers import FIXTURE, PYTHON, free_port, make_git_copy
+from tests.helpers import FIXTURE, PYTHON, free_port, git, make_git_copy
 
 BASE = """
 name = "shop"
@@ -62,6 +62,9 @@ def test_check_passes_for_a_healthy_target(tmp_path):
     assert failed == [], results
     names = [n for n, _, _ in results]
     assert "baseline tests" in names and "app starts and reports healthy" in names
+    # The dry run leaves no branch or worktree behind in the user's repo.
+    assert len(git(src, "branch", "--list").splitlines()) == 1  # only the original branch
+    assert len(git(src, "worktree", "list").splitlines()) == 1
 
 
 def test_check_reports_a_non_git_folder(tmp_path):
