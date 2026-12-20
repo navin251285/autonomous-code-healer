@@ -36,8 +36,9 @@ class FakeProposer:
         self.make = make
         self.feedback_seen = []
 
-    def propose(self, task, evidence, files, feedback=None):
+    def propose(self, task, evidence, files, feedback=None, tests=None):
         self.feedback_seen.append(feedback)
+        self.tests_seen = tests or {}
         return self.make(files, feedback)
 
 

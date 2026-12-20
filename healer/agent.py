@@ -13,8 +13,9 @@ from pathlib import Path
 
 from urllib.parse import urljoin
 
-from .evidence import first_failing_request, last_failing_request, last_traceback, replayable_path
+from .evidence import access_pattern, first_failing_request, last_failing_request, last_traceback, replayable_path
 from .probes import fetch, probe_failed
+from .config import SECRET_GLOBS, TEST_GLOBS
 from .events import Ledger
 from .policy import Policy, changed_files
 from .repo import GitError, Repo
@@ -76,6 +77,7 @@ class Healer:
             target.start_cmd, self.live, target.state_dir / "logs" / "app.log",
             target.health_url, target.env, health_cmd=target.health_cmd,
         )
+        self.access = access_pattern(target.access_log_pattern)  # how request lines look in the log
         self.pause_file = target.state_dir / "PAUSE"
         self.state = self.ledger.load_state()
         self.state.setdefault("deploys", [])       # timestamps of promotions
@@ -232,10 +234,11 @@ class Healer:
                 parts = []
                 # The request that hit this error is logged right after it; other 5xx lines in the
                 # same chunk may belong to other requests (e.g. a gateway's 502 for another service).
-                request = first_failing_request("\n".join(lines[i:])) or last_failing_request(text)
+                request = (first_failing_request("\n".join(lines[i:]), self.access)
+                           or last_failing_request(text, self.access))
                 if request:
-                    parts.append("Failing request (access log): " + request)
-                replay = replayable_path(request)
+                    parts.append("Failing request (from the log): " + request)
+                replay = replayable_path(request, self.access)
                 tb = last_traceback(text)
                 if tb:
                     parts.append(tb)
@@ -319,9 +322,9 @@ class Healer:
         try:
             self.repo.add_worktree(wt, branch, base)
             self._setup(wt)
-            files = self._context_files(wt, evidence)
+            files, tests = self._context_files(wt, evidence)
             self._count_model_call()
-            diff = self.proposer.propose(self._task(kind, summary), evidence, files, feedback)
+            diff = self.proposer.propose(self._task(kind, summary), evidence, files, feedback, tests=tests)
             usage = getattr(self.proposer, "last_usage", None)
             if usage:
                 self.ledger.record("model_usage", incident=iid, attempt=attempt, **usage)
@@ -479,28 +482,40 @@ class Healer:
 
     # ---- context and wording --------------------------------------------
 
+    def _is_readonly_test(self, rel):
+        """A test file in this target's scope: shown to the model, never changed by it."""
+        return (self.t.send_tests_to_model
+                and any(fnmatch(rel, pat) for pat in TEST_GLOBS)
+                and not any(fnmatch(rel, pat) for pat in SECRET_GLOBS)
+                and any(fnmatch(rel, pat) for pat in self.t.allowed_paths))
+
     def _context_files(self, wt, evidence):
+        """Return (editable files, read-only test files) to send to the model, within the budget."""
         candidates = []
         for p in sorted(Path(wt).rglob("*")):
             if not p.is_file() or ".git" in p.parts:
                 continue
             rel = p.relative_to(wt).as_posix()
-            if not self.policy.path_ok(rel):
+            editable = self.policy.path_ok(rel)
+            if not editable and not self._is_readonly_test(rel):
                 continue
             if p.stat().st_size > FILE_LIMIT:
                 continue
-            candidates.append((rel, p))
-        # Files named in the evidence come first, so they survive the budget.
-        # Files named in the traceback or evidence, by full path or file name, come first.
-        candidates.sort(key=lambda rp: (not (rp[0] in evidence or Path(rp[0]).name in evidence), rp[0]))
-        files, used = {}, 0
-        for rel, p in candidates:
+            candidates.append((rel, p, editable))
+        # Files named in the traceback or evidence come first, then tests, then the rest,
+        # so the most useful files survive the budget.
+        def priority(c):
+            named = c[0] in evidence or Path(c[0]).name in evidence
+            return (not named, c[2], c[0])
+        candidates.sort(key=priority)
+        files, tests, used = {}, {}, 0
+        for rel, p, editable in candidates:
             text = p.read_text(errors="replace")
             if used + len(text) > CONTEXT_BUDGET:
                 continue
-            files[rel] = text
+            (files if editable else tests)[rel] = text
             used += len(text)
-        return files
+        return files, tests
 
     def _task(self, kind, summary):
         if kind == "requirement":

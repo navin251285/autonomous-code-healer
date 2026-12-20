@@ -27,6 +27,13 @@ test_cmd = ["python", "-m", "pytest", "-q"]
 
 # 6. Log patterns that mean "error happened". Any match opens an incident.
 error_patterns = ["Traceback", "Exception on", "ERROR"]
+# For JSON logs, match the level field instead:
+# error_patterns = ['"level":"error"']
+
+# 6b. Optional: how a request line looks in the app's log, so the healer can find the request
+#     that failed and re-send it after a fix. Named groups: method, path, status.
+#     Default: the common access-log format ("GET /path HTTP/1.1" 500), as Flask, Django and nginx print.
+# access_log_pattern = '"method":"(?P<method>\w+)","url":"(?P<path>[^"]+)","status":(?P<status>\d+)'
 
 # 7. Optional: untracked runtime files copied into the live checkout (for example .env).
 # copy_into_live = [".env"]

@@ -11,11 +11,11 @@ DEFAULT_ALLOWED = [
     # data, config and docs
     "*.md", "*.toml", "*.txt", "*.json", "*.yaml", "*.yml", "*.xml", "*.sql",
 ]
-DEFAULT_DENIED = [
-    ".env", ".env.*", "*/.env", "*/.env.*",
-    "*.pem", "*.key", ".git/*", "*/.git/*",
-    "test*", "*/test*", "tests/*", "*/tests/*", "conftest.py", "*/conftest.py",
-]
+# Never sent to the model and never changed.
+SECRET_GLOBS = [".env", ".env.*", "*/.env", "*/.env.*", "*.pem", "*.key", ".git/*", "*/.git/*"]
+# Never changed, but sent to the model read-only, so a fix can match the expected behaviour.
+TEST_GLOBS = ["test*", "*/test*", "tests/*", "*/tests/*", "conftest.py", "*/conftest.py"]
+DEFAULT_DENIED = SECRET_GLOBS + TEST_GLOBS
 
 # Failing-test patterns for common runners. The first capture group is the test id.
 FORMAT_FAILURE_PATTERNS = {
@@ -87,6 +87,12 @@ class Target:
     test_env: dict = field(default_factory=dict)
     # Use the most recent passing ancestor commit as the baseline, when the starting commit fails.
     auto_baseline: bool = True
+    # Regex for a request line in the app's log, with named groups method, path and status. Used to
+    # find the failing request and re-send it after a fix. Default: the common access-log format.
+    # Example for JSON logs: "method":"(?P<method>\w+)","url":"(?P<path>[^"]+)","status":(?P<status>\d+)
+    access_log_pattern: str | None = None
+    # Send the target's test files to the model, read-only, so its fix matches what the tests expect.
+    send_tests_to_model: bool = True
 
 
 def load_target(path) -> Target:
@@ -118,6 +124,7 @@ def load_target(path) -> Target:
         "ready_timeout_s", "verify_window_s", "test_timeout_s", "cooldown_s", "model",
         "commit_author", "dashboard_port", "max_deploys_per_hour", "max_model_calls_per_day",
         "known_failures", "auto_push", "probes", "test_every_s", "budget_file", "health_cmd", "restart_backoff_s", "max_crashes", "review_paths", "notify_cmd", "test_format", "auto_baseline", "test_env",
+        "access_log_pattern", "send_tests_to_model",
     ]
     for key in optional:
         if key in data:
@@ -146,6 +153,13 @@ def load_target(path) -> Target:
             re.compile(p)
     except re.error as exc:
         raise ValueError(f"{path}: invalid regular expression: {exc}") from exc
+    if t.access_log_pattern is not None:
+        from .evidence import access_pattern
+
+        try:
+            access_pattern(t.access_log_pattern)
+        except (re.error, ValueError) as exc:
+            raise ValueError(f"{path}: access_log_pattern: {exc}") from exc
     if t.state_dir.resolve().is_relative_to(t.repo.resolve()):
         raise ValueError(
             f"{path}: state_dir must be outside the repo ({t.repo}); "

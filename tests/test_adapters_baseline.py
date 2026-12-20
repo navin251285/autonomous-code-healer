@@ -43,8 +43,35 @@ def test_context_puts_files_named_in_the_traceback_first(tmp_path):
     (wt / "a_first.py").write_text("x = 1\n")
     (wt / "pkg" / "util.py").write_text("y = 2\n")
     evidence = '  File "pkg/util.py", line 3, in f\nValueError: boom\n'
-    files = healer._context_files(wt, evidence)
+    files, tests = healer._context_files(wt, evidence)
     assert list(files)[0] == "pkg/util.py"
+    assert tests == {}
+
+
+def test_tests_are_sent_read_only_and_secrets_never(tmp_path):
+    src = make_git_copy(FIXTURE, tmp_path / "src")
+    healer = Healer(make_target(tmp_path, src, free_port()), FakeProposer(lambda f, b: ""))
+    wt = tmp_path / "wt"
+    (wt / "tests").mkdir(parents=True)
+    (wt / "app.py").write_text("x = 1\n")
+    (wt / "test_app.py").write_text("def test_x(): pass\n")
+    (wt / "tests" / "test_more.py").write_text("def test_y(): pass\n")
+    (wt / "tests" / ".env").write_text("ANTHROPIC_API_KEY=secret\n")
+    (wt / ".env").write_text("ANTHROPIC_API_KEY=secret\n")
+    files, tests = healer._context_files(wt, "")
+    assert list(files) == ["app.py"]                              # only app code is editable
+    assert set(tests) == {"test_app.py", "tests/test_more.py"}    # tests are context only
+    assert not any("secret" in t for t in list(files.values()) + list(tests.values()))
+
+    healer.t.send_tests_to_model = False
+    assert healer._context_files(wt, "")[1] == {}
+
+
+def test_the_prompt_marks_tests_read_only():
+    from healer.proposer import build_prompt
+    prompt = build_prompt("fix it", "boom", {"app.py": "x = 1"}, tests={"test_app.py": "def test_x(): pass"})
+    assert "### test_app.py (read only)" in prompt
+    assert prompt.index("## Tests (read only)") < prompt.index("## Current files (you may change these)")
 
 
 def test_baseline_comes_from_the_last_passing_commit(tmp_path):

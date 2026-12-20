@@ -17,11 +17,16 @@ class ProposalError(RuntimeError):
     pass
 
 
-def build_prompt(task, evidence, files, feedback=None):
+def build_prompt(task, evidence, files, feedback=None, tests=None):
     parts = [f"## Task\n{task}", f"## Evidence\n{evidence.strip() or '(none)'}"]
     if feedback:
         parts.append(f"## Previous attempt failed\n{feedback}\nProduce a corrected diff.")
-    parts.append("## Current files")
+    if tests:
+        parts.append("## Tests (read only)\nThese show the expected behaviour. Do not change them. "
+                     "Where a test covers the problem, make your fix satisfy it exactly.")
+        for path, text in tests.items():
+            parts.append(f"### {path} (read only)\n```\n{text}\n```")
+    parts.append("## Current files (you may change these)")
     for path, text in files.items():
         parts.append(f"### {path}\n```\n{text}\n```")
     return "\n\n".join(parts)
@@ -69,8 +74,8 @@ class AnthropicProposer:
         self.model = model
         self.max_tokens = max_tokens
 
-    def propose(self, task, evidence, files, feedback=None):
-        prompt = build_prompt(task, evidence, files, feedback)
+    def propose(self, task, evidence, files, feedback=None, tests=None):
+        prompt = build_prompt(task, evidence, files, feedback, tests)
         resp = self.client.messages.create(
             model=self.model,
             max_tokens=self.max_tokens,

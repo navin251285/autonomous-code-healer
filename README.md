@@ -30,13 +30,16 @@ Other commands:
 ## What the healer will and will not change
 
 - It changes only source files that match `allowed_paths` (default: common source and text files).
-- It never changes tests, `conftest.py`, `.env` files, keys, or `.git/`.
+- It never changes tests, `conftest.py`, `.env` files, keys, or `.git/`. Tests are sent to the
+  model read-only, so a fix matches the expected behaviour (`send_tests_to_model`, on by default).
+  Secrets are never sent.
 - Each change touches at most `max_files` files and `max_lines` lines.
 - A change is applied only if the test suite runs and adds no new failing test. Failures that
   already existed before the change are allowed.
 - The healed commit is deployed to a live checkout, the app is restarted, and it must stay
   healthy and error-free for `verify_window_s`. Otherwise it is rolled back.
-- If the incident came from a failing request (a probe, or a GET/HEAD 5xx in the access log),
+- If the incident came from a failing request (a probe, or a GET/HEAD 5xx in the app's log; see
+  `access_log_pattern` for log formats other than the common access-log format),
   that request is sent again after the deploy. If it still fails, the fix is rolled back and the
   model gets the result as feedback. Other methods, such as POST, are never re-sent.
 - If the app is killed from outside (a signal, and no traceback from that run), it is restarted
@@ -69,16 +72,25 @@ a fake in these tests.
 
 - Working: detection (crash, unhealthy, error log, requirement file), policy, the test gate,
   promotion and rollback, cooldowns, event log, dashboard, end-to-end tests.
-- Verified against the calc app: detection of the divide-by-zero error, incident opened, and
-  three attempts, each failing on the model call with `401 invalid x-api-key`. The model
-  call needs a valid key in the target's env file. The app stayed up throughout.
+- Verified live with the real model on: calc-poc (Python, Flask access logs), calc-micro (three
+  Flask microservices, one healer each, healed in parallel) and calc-node (Node.js, JSON-lines
+  logs, node:test). Each run: error detected from the log, fix proposed, tests pass, deployed,
+  failing request re-sent and answered correctly, app restarted. External kills are restarted
+  without a code change.
 - Not built yet: requirements from GitHub issues, a Cloud Run deployer, replay checks against
   recorded data, and a human review queue for risky changes.
 
 ## Adding another app
 
-See [docs/ONBOARDING.md](docs/ONBOARDING.md) and `targets/template.toml`. Always run the
-pre-flight check before the healer runs on a new target:
+See [docs/ONBOARDING.md](docs/ONBOARDING.md) and `targets/template.toml`. The healer works with
+any app it can start, test and read logs from, in any language:
+
+- `start_cmd`, `health_url` (or `health_cmd`): how to run it and check that it is up.
+- `test_cmd` and `failure_pattern` (or `test_format`): how to run its tests and read failing test ids.
+- `error_patterns`: what an error looks like in its log, e.g. `'"level":"error"'` for JSON logs.
+- `access_log_pattern`: how a request line looks in its log, if not the common access-log format.
+
+Always run the pre-flight check before the healer runs on a new target:
 
 ```
 python -m healer check targets/<name>.toml
