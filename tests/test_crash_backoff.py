@@ -17,6 +17,9 @@ class DeadApp:
     def log_tail(self, n=30):
         return "Traceback (most recent call last):\n  File \"w.py\", line 1\nValueError: boom\n"
 
+    def log_since_start(self):
+        return self.log_tail()
+
 
 def _healer(tmp_path, **overrides):
     src = make_git_copy(FIXTURE, tmp_path / "src")

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from urllib.parse import urljoin
 
-from .evidence import last_failing_request, last_traceback
+from .evidence import last_failing_request, last_traceback, replayable_path
 from .probes import fetch, probe_failed
 from .events import Ledger
 from .policy import Policy, changed_files
@@ -145,7 +145,13 @@ class Healer:
                 self._save()
                 return
             status = self.app.exit_status()
-            tb = last_traceback(self.app.log_tail(400))
+            # Only this run's output: a traceback from before the last restart is not this crash.
+            tb = last_traceback(self.app.log_since_start())
+            if status.startswith("killed by signal") and not tb:
+                self._restart_after_kill(status)
+                self._save()
+                self.ledger.set_status(open_incident=None, **self._snapshot())
+                return
             last_line = tb.splitlines()[-1] if tb else ""
             sig = hashlib.sha1(f"crash|{status}|{last_line}".encode()).hexdigest()[:12]
             self._incident("crash", f"the application process exited ({status})", tb or self.app.log_tail(), sig=sig)
@@ -210,7 +216,7 @@ class Healer:
                 evidence = f"GET {path} -> {status}\n{body}\n\n" + (tb or self.app.log_tail(400))
                 sig = hashlib.sha1(f"{path}|{status}".encode()).hexdigest()[:12]
                 shown = status if status is not None else "no response"
-                self._incident("probe", f"GET {path} returned {shown}", evidence, sig=sig)
+                self._incident("probe", f"GET {path} returned {shown}", evidence, sig=sig, replay=path)
                 return
 
     def _scan_for_errors(self):
@@ -227,11 +233,13 @@ class Healer:
                 request = last_failing_request(text)
                 if request:
                     parts.append("Failing request (access log): " + request)
+                replay = replayable_path(request)
                 tb = last_traceback(text)
                 if tb:
                     parts.append(tb)
                 parts.append(excerpt)
-                self._incident("error", f"error in application log: {line.strip()[:160]}", "\n\n".join(parts), sig=sig)
+                self._incident("error", f"error in application log: {line.strip()[:160]}", "\n\n".join(parts),
+                               sig=sig, replay=replay)
                 return
 
     def _check_requirements(self):
@@ -249,7 +257,8 @@ class Healer:
 
     # ---- healing ---------------------------------------------------------
 
-    def _incident(self, kind, summary, evidence, sig=None):
+    def _incident(self, kind, summary, evidence, sig=None, replay=None):
+        """Open an incident and try to fix it. `replay` is a GET path that failed; it is re-sent after deploy."""
         self.ledger.record("detected", incident_kind=kind, summary=summary)
         if sig and self._cooling_down(sig):
             self.ledger.record("skipped", incident_kind=kind, reason="cooldown", signature=sig)
@@ -273,7 +282,7 @@ class Healer:
         feedback = None
         for attempt in range(1, self.t.max_attempts + 1):
             try:
-                ok, feedback = self._attempt(iid, attempt, kind, summary, evidence, feedback)
+                ok, feedback = self._attempt(iid, attempt, kind, summary, evidence, feedback, replay)
             except HeldForReview as held:
                 self.ledger.record("incident_escalated", incident=iid, attempts=attempt, reason="held for review", files=str(held))
                 self._notify("incident_held", incident=iid, files=str(held))
@@ -296,7 +305,7 @@ class Healer:
         self.ledger.set_status(open_incident=None, escalated=iid, **self._snapshot())
         return False
 
-    def _attempt(self, iid, attempt, kind, summary, evidence, feedback):
+    def _attempt(self, iid, attempt, kind, summary, evidence, feedback, replay=None):
         """One candidate fix. Returns (promoted, feedback_for_next_attempt)."""
         branch = f"heal/{iid}-a{attempt}"
         wt = self.worktrees / f"{iid}-a{attempt}"
@@ -341,7 +350,7 @@ class Healer:
             if held:
                 self.ledger.record("review_required", incident=iid, attempt=attempt, sha=sha, files=held)
                 raise HeldForReview(", ".join(held))
-            return self._promote(iid, attempt, sha, base)
+            return self._promote(iid, attempt, sha, base, replay)
         except HeldForReview:
             raise
         except Exception as exc:  # the agent must survive a bad model reply or a git error
@@ -359,24 +368,50 @@ class Healer:
         ok, detail = self.repo.push_branch(branch)
         self.ledger.record("pushed" if ok else "push_failed", incident=iid, attempt=attempt, branch=branch, detail=detail)
 
-    def _promote(self, iid, attempt, sha, previous):
+    def _promote(self, iid, attempt, sha, previous, replay=None):
+        """Deploy `sha` to live, restart, and keep it only if the app is healthy and the bug is gone."""
         self.repo.checkout(self.live, sha)
         if self.app.restart(self.t.ready_timeout_s):
             time.sleep(self.t.verify_window_s)
-            errors = self._new_errors()
+            errors = self._new_errors() or self._replay_failure(iid, attempt, replay)
             if not errors:
                 self.state["good_sha"] = sha
                 self.state["deploys"] = (self.state["deploys"] + [time.time()])[-100:]
                 self._save()
                 self.ledger.record("promoted", incident=iid, attempt=attempt, sha=sha, previous=previous)
                 return True, ""
-            reason = "errors appeared after deploy: " + errors
+            reason = "after deploy: " + errors
         else:
             reason = "app not healthy after deploy"
         self.repo.checkout(self.live, previous)
         self.app.restart(self.t.ready_timeout_s)
         self.ledger.record("rollback", incident=iid, attempt=attempt, sha=sha, restored=previous, reason=reason)
         return False, reason
+
+    def _replay_failure(self, iid, attempt, replay):
+        """Re-send the request that failed in production. Return why it still fails, or ''."""
+        if not replay or not self.t.health_url:
+            return ""
+        status, body = fetch(urljoin(self.t.health_url, replay))
+        errors = self._new_errors()  # the request may log a traceback even if it answers
+        ok = not probe_failed(status) and not errors
+        self.ledger.record("replayed", incident=iid, attempt=attempt, request=f"GET {replay}",
+                           status=status, ok=ok)
+        if ok:
+            return ""
+        shown = status if status is not None else "no response"
+        detail = f"the failing request still fails: GET {replay} returned {shown}"
+        if errors:
+            detail += f"; log: {errors}"
+        return f"{detail}\n{body[:500]}"
+
+    def _restart_after_kill(self, status):
+        """The process was killed from outside (no traceback): restart it, do not change code."""
+        self.ledger.record("detected", incident_kind="crash", summary=f"the application process was {status}")
+        self.ledger.record("restarted", reason=f"{status} with no traceback; restarted without a code change",
+                           sha=self.state["good_sha"])
+        self._notify("app_restarted", reason=status)
+        self._ensure_up()
 
     def _ensure_up(self):
         if self.app.running() and self.app.healthy():

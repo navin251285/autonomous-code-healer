@@ -30,8 +30,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(status, body)
         self._send(404, {"error": "not found"})
 
-    def log_message(self, *args):
-        pass
+    def log_message(self, fmt, *args):
+        # Access log like a real server, minus the health checks.
+        if not self.path.startswith("/health"):
+            super().log_message(fmt, *args)
 
 
 if __name__ == "__main__":

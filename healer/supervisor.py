@@ -18,6 +18,7 @@ class AppProcess:
         self.env = dict(env or {})
         self.proc = None
         self.read_offset = 0
+        self.start_offset = 0
 
     def start(self):
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -32,6 +33,7 @@ class AppProcess:
             )
         # Only log output written from now on is "new" for error detection.
         self.read_offset = self.log_path.stat().st_size
+        self.start_offset = self.read_offset  # where this run of the app began in the log
 
     def stop(self, grace=5.0):
         if self.proc is None:
@@ -104,6 +106,14 @@ class AppProcess:
             data = f.read()
         self.read_offset += len(data)
         return data.decode(errors="replace")
+
+    def log_since_start(self):
+        """Log text written by the current (or last) run of the app, not by earlier runs."""
+        if not self.log_path.exists():
+            return ""
+        with self.log_path.open("rb") as f:
+            f.seek(self.start_offset)
+            return f.read().decode(errors="replace")
 
     def log_tail(self, lines=150):
         if not self.log_path.exists():

@@ -36,6 +36,11 @@ Other commands:
   already existed before the change are allowed.
 - The healed commit is deployed to a live checkout, the app is restarted, and it must stay
   healthy and error-free for `verify_window_s`. Otherwise it is rolled back.
+- If the incident came from a failing request (a probe, or a GET/HEAD 5xx in the access log),
+  that request is sent again after the deploy. If it still fails, the fix is rolled back and the
+  model gets the result as feedback. Other methods, such as POST, are never re-sent.
+- If the app is killed from outside (a signal, and no traceback from that run), it is restarted
+  on the last good commit without asking the model for a code change.
 - Healed commits go to `heal/<incident>-a<attempt>` branches. The user's branch is never
   changed. Merging is a human decision.
 

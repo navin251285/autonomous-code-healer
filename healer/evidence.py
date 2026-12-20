@@ -2,13 +2,26 @@
 import re
 
 TRACEBACK_START = "Traceback (most recent call last)"
-ACCESS_5XX = re.compile(r'"(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \S+ HTTP/[\d.]+" 5\d\d')
+ACCESS_5XX = re.compile(r'"(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) (\S+) HTTP/[\d.]+" 5\d\d')
+SAFE_METHODS = ("GET", "HEAD")  # only these are re-sent; others may change data
 
 
 def last_failing_request(text):
     """Return the last access-log line whose response was a 5xx, or '' if none."""
     found = [line for line in text.splitlines() if ACCESS_5XX.search(line)]
     return found[-1].strip() if found else ""
+
+
+def replayable_path(access_line):
+    """Return the path of a failing GET/HEAD request from an access-log line, or None.
+
+    The healer re-sends this request after deploying a fix, to confirm the fix works.
+    Requests with other methods are never re-sent, because they may change data.
+    """
+    m = ACCESS_5XX.search(access_line or "")
+    if not m or m.group(1) not in SAFE_METHODS or not m.group(2).startswith("/"):
+        return None
+    return m.group(2)
 
 
 def last_traceback(text):
