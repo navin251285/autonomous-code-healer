@@ -27,10 +27,10 @@ cat ~/.local/state/code-healer/model_calls.json
 It is a day key and a count, for example `{"2026-12-10": 42}`. The count is shared by all
 targets. Tomorrow starts at 0 because the day changes at UTC midnight.
 
-**c. Ports must be free.** Nothing should listen on 5000, 5100, 5200, 5300 or 8801 to 8809:
+**c. Ports must be free.** Nothing should listen on 5000, 5100 to 5102, 5199, 5200, 5300, 8801 to 8809, 8811 to 8813 or 8820:
 
 ```
-ss -ltn | grep -E ":(5000|5100|5200|5300|880[0-9]) " || echo "free"
+ss -ltn | grep -E ":(5000|510[0-2]|5199|5200|5300|880[0-9]|881[1-3]|8820) " || echo "free"
 ```
 
 **d. No healer or app running.**
@@ -60,7 +60,7 @@ cd /home/jupyter/code-healer
 /opt/micromamba/bin/python -m pytest -q -p no:cacheprovider
 ```
 
-**Expected:** `99 passed` (about 60 seconds). Any failure means stop and report it.
+**Expected:** `112 passed` (about 60 seconds). Any failure means stop and report it.
 
 ---
 
@@ -110,7 +110,9 @@ tail -n 20 /home/jupyter/state/calc-poc/events.jsonl
 ```
 
 **Expected events, in order:** `detected`, `incident_opened`, `model_usage`, `proposed`,
-(`pushed`), `gate_passed`, `promoted`, `incident_resolved`.
+(`pushed`), `gate_passed`, `replayed`, `promoted`, `incident_resolved`. The `replayed` event
+shows the failing request sent again after the deploy: `"request": "GET /calc?a=1&b=0&op=div"`,
+`"status": 400`, `"ok": true`.
 
 **Step 5: check the fix:**
 
@@ -131,8 +133,8 @@ git branch --show-current                  # still "main"
 `pushed` event, the `detail` field should mention the branch.
 
 **Step 8: stop the healer** (terminal 1): press Ctrl+C.
-Then confirm port 5000 is free. **Stop the healer before any app process. If you kill the app
-first, the healer records a crash and makes a model call.**
+Then confirm port 5000 is free. **Stop the healer before any app process.** If you kill the app
+first, the healer restarts it (no model call), so it keeps coming back.
 
 ---
 
@@ -279,7 +281,84 @@ Run `python demo/run_demo.py --dry-run` first to see the plan without changing a
 
 ---
 
-## 9. Watching the dashboard
+## 9. Test G: an external kill is restarted without a code change (0 model calls)
+
+A process killed from outside is not a code bug. The healer must restart it and not call the model.
+
+Start the calc-poc healer as in Test A (step 1). In a second terminal:
+
+```
+cat ~/.local/state/code-healer/model_calls.json          # note the count
+kill -9 $(pgrep -f "python app.py" | head -1)
+sleep 10
+curl -s http://127.0.0.1:5000/health                      # {"status":"ok"} again
+tail -n 3 /home/jupyter/state/calc-poc/events.jsonl
+cat ~/.local/state/code-healer/model_calls.json          # same count
+```
+
+**Expected:** a `restarted` event with the reason `killed by signal 9 with no traceback;
+restarted without a code change`. No `incident_opened`, no `model_usage`, and the model-call
+count is unchanged. Stop the healer with Ctrl+C.
+
+---
+
+## 10. Test H: a Node.js app with JSON logs (1 model call)
+
+This shows the healer on another stack and log format. calc-node is a Node.js app with no
+dependencies. It writes JSON lines and has two hidden bugs that crash with a `TypeError`.
+
+```
+cd /home/jupyter/code-healer
+/opt/micromamba/bin/python -m healer check /home/jupyter/calc-node-state/calc-node.toml   # ready
+/opt/micromamba/bin/python -m healer run /home/jupyter/calc-node-state/calc-node.toml
+```
+
+In a second terminal:
+
+```
+curl -s -w " %{http_code}\n" "http://127.0.0.1:5300/calc?a=1&b=2&op=pow"    # internal error 500
+sleep 20
+curl -s -w " %{http_code}\n" "http://127.0.0.1:5300/calc?a=1&b=2&op=pow"    # unknown op: pow 400
+curl -s -w " %{http_code}\n" "http://127.0.0.1:5300/calc?a=1&op=add"        # b must be a number 400
+tail -n 8 /home/jupyter/calc-node-state/calc-node/events.jsonl
+```
+
+**Expected:** `incident_opened` with the JSON error line as its summary, then `proposed`
+(`calc.js`), `gate_passed`, `replayed` (`GET /calc?a=1&b=2&op=pow`, status 400, ok), `promoted`
+and `incident_resolved`. The model also sees the tests (read-only), so the fix usually covers
+the missing-number bug too. Then all tests pass on the live version:
+
+```
+cd /home/jupyter/calc-node-state/calc-node/live && node --test --test-reporter=tap "test/*.test.js" | tail -n 8
+```
+
+Stop with Ctrl+C. To run it again from the start, delete
+`/home/jupyter/calc-node-state/calc-node` and the `heal/*` branches in `/home/jupyter/calc-node`.
+
+---
+
+## 11. Test I: three microservices, one healer each (3 model calls)
+
+calc-micro splits the calculator into a gateway, a calc service and a history service. Each
+has its own healer and one hidden bug, and a console UI on port 5199 shows them live.
+
+```
+cd /home/jupyter/calc-micro
+demo/reset.sh        # back to the original bugs
+demo/start.sh        # 3 healers (each starts its service) and the console
+```
+
+Open the console (on Workbench: your notebook URL with `/proxy/5199/` in place of `/lab/...`)
+and click the three bug buttons: **1 ÷ 0**, **Empty input** and **Show all history**.
+
+**Expected:** each failing service turns *Healing*, then *Up* with a new version. The feed
+shows detected → fix proposed → tests pass → re-sent the request (fixed) → deployed → resolved
+for each one, and only the failing service changes. **Kill** on any service restarts it on the
+same version. Stop with `demo/stop.sh`. The calc-micro README has the full demo script.
+
+---
+
+## 12. Watching the dashboard
 
 The dashboard runs only while the healer runs. It is at `http://127.0.0.1:8801/` on the
 machine. To see it from your own computer, open an SSH tunnel in a separate terminal on
@@ -296,7 +375,7 @@ Then open `http://127.0.0.1:8801/` in your browser. The APIs are:
 
 ---
 
-## 10. Stopping and cleaning up
+## 13. Stopping and cleaning up
 
 1. **Stop the healer first** (Ctrl+C in its terminal). It stops its own app.
 2. Confirm nothing is left:
@@ -317,7 +396,7 @@ Do not delete state folders while a healer is using them.
 
 ---
 
-## 11. What to report back
+## 14. What to report back
 
 - The pass or fail result for each test, with the event kinds you saw
 - The model-call count before and after (`model_calls.json`)

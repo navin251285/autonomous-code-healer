@@ -35,6 +35,7 @@ Model budget: at most 3 model calls per run. Each fix costs one call, about 11k 
 | calc-poc app | `app.log` for `Traceback` and `Exception on` | `detected` event |
 | Healer, per fix | test gate: `pytest -q` on the patched copy | `gate_passed` / `gate_failed` events |
 | Healer, after deploy | app answers `/health` and logs no new errors during the verify window | `promoted` / `rollback` events |
+| Healer, after deploy | the request that failed is sent again and must not return 5xx | `replayed` event |
 | Healer, per model call | input and output tokens | `model_usage` event |
 | Git | each fix is committed to a `heal/...` branch | `proposed` event, `git log` |
 
@@ -71,7 +72,8 @@ Then open http://127.0.0.1:8801/ in your browser.
 ## Expected sequence in the event log
 
 `started` → `detected` → `incident_opened` → `model_usage` → `proposed` → `gate_passed` →
-`promoted` → `incident_resolved`
+`replayed` → `promoted` → `incident_resolved`
 
 If the model refuses or the fix fails the gate, you'll see `rejected` or `gate_failed` instead.
-The app keeps running the last good version.
+If the re-sent request still fails, you'll see `replayed` with `"ok": false` and a `rollback`.
+In every case the app keeps running the last good version.

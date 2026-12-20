@@ -19,3 +19,19 @@ gives the model the evidence it needs to fix it.
 | 8 | Choose the files sent to the model from the files named in the traceback | done (traceback paths first; default file types now include Go, Java, Rust, TypeScript and more) |
 | 9 | Notifications when an incident opens or escalates | done (live: incident_opened, incident_escalated, incident_resolved and incident_held all delivered) |
 | 10 | Review queue for risky changes before they are promoted | done (live: a passing fix touching server.js was held on its branch and not deployed) |
+| 15 | A fix that passes the tests but does not fix the failing request was kept. Re-send the failing GET/HEAD request after deploy; roll back if it still fails | done (live: calc-poc, calc-micro and calc-node fixes each confirmed by re-sending the request) |
+| 16 | An external kill was sent to the model as a code crash, because a traceback from an earlier run was still in the log. Read only the current run's output; restart a signal kill with no traceback, without a model call | done (live: SIGKILL on calc-poc, calc-micro and calc-node services, restarted with no code change) |
+| 17 | The re-sent request was the last 5xx in the log, which can belong to another request (a gateway's 502). Use the request line that follows the matched error | done (live: calc-micro gateway now re-sends its own failing request) |
+| 18 | `healer check` left a `healer-check-*` branch in the repo on every run | done (detached worktree) |
+| 19 | Re-sending only understood the common access-log format. Add `access_log_pattern` for any format, e.g. JSON lines | done (live: calc-node, Node.js with JSON logs) |
+| 20 | The model never saw the tests, so a fix could pass the gate but not match the expected behaviour. Send tests read-only (`send_tests_to_model`) | done (live: calc-node fix matched the expected error messages; all tests pass) |
+
+## Open
+
+| Item | Why |
+|------|-----|
+| Deployer for Cloud Run or Kubernetes | Today the healer deploys by restarting a local process |
+| Log sources other than the app's output, such as Cloud Logging | Cloud apps do not write to a local stdout the healer can read |
+| Requirements from GitHub issues | Today requirements come from a folder of markdown files |
+| Replay of recorded requests, including POST, against a copy of the data | Only GET/HEAD requests are re-sent today, so POST fixes are checked by tests and logs only |
+| Prefer fixes that also make related known failures pass | The gate only requires no new failures, so a known failing test may stay failing |
